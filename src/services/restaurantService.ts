@@ -20,15 +20,15 @@ export interface RestaurantMenuItem {
   serving_size: string;
 }
 
-// Detect the nearest restaurant via server-proxied Google Places call.
+// Detect the nearest restaurant via the server's OpenStreetMap lookup.
 // Returns null if:
-//   - GOOGLE_PLACES_API_KEY is not configured on the server
+//   - The OpenStreetMap lookup is unavailable
 //   - No restaurant within 100m
 export async function detectNearbyRestaurant(
   coords: { lat: number; lon: number }
 ): Promise<Restaurant | null> {
   try {
-    // Step 1: Ask server to find nearest restaurant via Google Places
+    // Step 1: Ask server to find the nearest restaurant (OpenStreetMap)
     const placeRes = await apiFetch('/detect-restaurant', {
       method: 'POST',
       body: JSON.stringify({ lat: coords.lat, lon: coords.lon }),
@@ -45,7 +45,9 @@ export async function detectNearbyRestaurant(
         : null;
 
     // Step 2: Chain match — check CHAIN_MENUS
-    const matchedChain = findChainMatch(name);
+    // OSM's brand tag names the chain even when a location's name differs.
+    const matchedChain = findChainMatch(name)
+      ?? (typeof place.brand === 'string' ? findChainMatch(place.brand) : null);
     if (matchedChain) {
       return {
         id: placeId,

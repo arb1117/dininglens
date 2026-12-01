@@ -200,22 +200,43 @@ describe('handoff regressions', () => {
     expect(aiProvider.analyzeMealImage).toHaveBeenLastCalledWith(IMAGE, undefined, venueContext);
   });
 
-  it('chooses the nearest returned restaurant instead of the most prominent one', async () => {
-    const oldKey = process.env.GOOGLE_PLACES_API_KEY;
-    process.env.GOOGLE_PLACES_API_KEY = 'test-placeholder';
+  it('chooses the nearest named OpenStreetMap place', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementationOnce(() => offResponse(200, { elements: [
+      { type: 'node', id: 1, lat: 30.0008, lon: -96, tags: { amenity: 'cafe', name: 'Far Cafe' } },
+      { type: 'way', id: 2, center: { lat: 30.0001, lon: -96 },
+        tags: { amenity: 'fast_food', name: 'Near Grill', brand: 'Near', website: 'http://near.example/menu' } },
+    ] }));
+    const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
+    expect(res.body).toEqual({ placeId: 'osm-way-2', name: 'Near Grill', brand: 'Near',
+      website: 'https://near.example/menu', lat: 30.0001, lon: -96 });
+    expect(String(fetchSpy.mock.calls[0][0])).toContain('overpass');
+  });
+
+  it('returns null when no named food place is nearby', async () => {
+    jest.spyOn(global, 'fetch').mockImplementationOnce(() => offResponse(200, { elements: [
+      { type: 'node', id: 3, lat: 30, lon: -96, tags: { amenity: 'cafe' } },
+    ] }));
+    const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
+    expect(res.status).toBe(200);
+    expect(res.body).toBeNull();
+  });
+
+  it('reports 503 when the OpenStreetMap service is busy', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(429, {}));
+    const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ error: 'restaurant_lookup_unavailable' });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('falls back to the second OpenStreetMap server when the first is busy', async () => {
     jest.spyOn(global, 'fetch')
-      .mockImplementationOnce(() => offResponse(200, { status: 'OK', results: [
-        { place_id: 'far', name: 'Far Cafe', geometry: { location: { lat: 30.0008, lng: -96 } } },
-        { place_id: 'near', name: 'Near Cafe', geometry: { location: { lat: 30.0001, lng: -96 } } },
-      ] }))
-      .mockImplementationOnce(() => offResponse(200, { result: {} }));
-    try {
-      const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
-      expect(res.body.placeId).toBe('near');
-    } finally {
-      if (oldKey === undefined) delete process.env.GOOGLE_PLACES_API_KEY;
-      else process.env.GOOGLE_PLACES_API_KEY = oldKey;
-    }
+      .mockImplementationOnce(() => offResponse(504, {}))
+      .mockImplementationOnce(() => offResponse(200, { elements: [
+        { type: 'node', id: 4, lat: 30, lon: -96, tags: { amenity: 'cafe', name: 'Backup Cafe' } },
+      ] }));
+    const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
+    expect(res.body.name).toBe('Backup Cafe');
   });
 });
 

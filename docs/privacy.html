@@ -42,7 +42,7 @@ copy. Deleting the app deletes this data.</p>
   <tr><td>Text you type to the AI coach, plus a summary of your logged meals, totals, and goals</td><td>When you use the coach or ask the AI to estimate a food, exercise, or portion</td>
       <td>Our server, then Anthropic</td></tr>
   <tr><td>Approximate location</td><td>When you allow location and the app checks for a nearby dining hall or restaurant</td>
-      <td>Our server, which asks Google Places for nearby restaurants. Location is not stored.</td></tr>
+      <td>Our server, which looks up nearby restaurants in OpenStreetMap through a public Overpass server. Location is not stored.</td></tr>
   <tr><td>Food searches and scanned barcodes</td><td>When you search for a food or scan a barcode</td>
       <td>Our server, which queries the USDA FoodData Central and Open Food Facts databases</td></tr>
   <tr><td>Campus menu requests</td><td>When you are at a supported dining hall</td>
@@ -55,8 +55,8 @@ erased whenever the server restarts. Our hosting provider keeps short-lived requ
 (time, route, and error messages) for troubleshooting. We do not store your photos or messages.</p>
 
 <h2>Third parties</h2>
-<p>Data sent to Anthropic, Google, USDA, and Open Food Facts is handled under their own privacy
-policies. Anthropic does not use API inputs to train its models by default. We do not sell your data,
+<p>Data sent to Anthropic, OpenStreetMap (Overpass), USDA, and Open Food Facts is handled under their own privacy
+policies. Restaurant data © OpenStreetMap contributors, available under the Open Database License. Anthropic does not use API inputs to train its models by default. We do not sell your data,
 show ads, or use third-party analytics or tracking.</p>
 
 <h2>Permissions</h2>

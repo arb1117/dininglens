@@ -5,6 +5,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 const { fetchPublicHtml } = require('./services/publicMenuFetch');
+const osmPlaces = require('./services/osmPlaces');
 const identityMiddleware          = require('./middleware/identity');
 const entitlementService          = require('./services/entitlementService');
 const requireActiveEntitlement    = require('./middleware/requireActiveEntitlement');
@@ -87,7 +88,7 @@ const scrapeLimiter = rateLimit({
   message: { error: 'Too many menu scraping requests. Please try again later.' },
 });
 
-// Protect the Google Places proxy — each request costs API credits.
+// Protect the shared OpenStreetMap (Overpass) service from heavy use.
 const detectRestaurantLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: Number(process.env.RATE_LIMIT_DETECT_RESTAURANT || 20),
@@ -564,7 +565,7 @@ app.get('/search', searchLimiter, requireActiveEntitlement, async (req, res) => 
 // ─── /health ─────────────────────────────────────────────────────────────────
 
 // ─── /detect-restaurant ──────────────────────────────────────────────────────
-// Proxies Google Places Nearby Search + Details so the API key stays server-side
+// Finds the nearest named food place within 100 m using OpenStreetMap (free, no key).
 
 app.post('/detect-restaurant', detectRestaurantLimiter, smallJsonBody, requireActiveEntitlement, async (req, res) => {
   console.log('[/detect-restaurant] request received');
@@ -572,41 +573,16 @@ app.post('/detect-restaurant', detectRestaurantLimiter, smallJsonBody, requireAc
   if (!body) return;
   const { lat, lon } = body;
 
-  const key = process.env.GOOGLE_PLACES_API_KEY;
-  if (!key) return res.status(503).json({ error: 'GOOGLE_PLACES_API_KEY not configured' });
-
   try {
-    // Step 1: Nearby Search — 100m radius, type=restaurant
-    const nearbyUrl = `https://maps.googleapis.com/maps/api/place/nearbysearch/json?location=${lat},${lon}&radius=100&type=restaurant&key=${key}`;
-    const nearbyRes = await fetch(nearbyUrl, { signal: AbortSignal.timeout(8000) });
-    const nearbyData = await nearbyRes.json();
-    console.log('[/detect-restaurant] Places status:', nearbyData.status, 'results:', nearbyData.results?.length ?? 0);
-
-    if (!nearbyData.results?.length) return res.json(null);
-
-    const distanceSquared = place => {
-      const loc = place.geometry?.location;
-      return typeof loc?.lat === 'number' && typeof loc?.lng === 'number'
-        ? (loc.lat - lat) ** 2 + ((loc.lng - lon) * Math.cos(lat * Math.PI / 180)) ** 2 : Infinity;
-    };
-    const place = [...nearbyData.results].sort((a, b) => distanceSquared(a) - distanceSquared(b))[0];
-    const placeId = place.place_id;
-    const name = place.name;
-
-    // Step 2: Place Details to get website (needed for mom-and-pop scrape)
-    const detailsUrl = `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=website&key=${key}`;
-    const detailsRes = await fetch(detailsUrl, { signal: AbortSignal.timeout(8000) });
-    const detailsData = await detailsRes.json();
-    const website = detailsData.result?.website ?? null;
-
-    const loc = place.geometry?.location;
-    const placeLat = typeof loc?.lat === 'number' ? loc.lat : null;
-    const placeLon = typeof loc?.lng === 'number' ? loc.lng : null;
-
-    console.log(`[/detect-restaurant] Found: "${name}" placeId=${placeId} website=${website ?? 'none'}`);
-    return res.json({ placeId, name, website, lat: placeLat, lon: placeLon });
+    const place = await osmPlaces.findNearestRestaurant(lat, lon);
+    if (!place) return res.json(null);
+    console.log(`[/detect-restaurant] Found: "${place.name}" placeId=${place.placeId} website=${place.website ?? 'none'}`);
+    return res.json(place);
   } catch (err) {
     console.error('[/detect-restaurant] Error:', err.message, 'requestId=', req.requestId);
+    if (err.name === 'TimeoutError' || err.upstreamStatus) {
+      return res.status(503).json({ error: 'restaurant_lookup_unavailable' });
+    }
     sendServerError(res, 'Restaurant detection failed');
   }
 });

@@ -15,7 +15,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
       - run: npm ci
+      # Server tests resolve express/zod from server/node_modules first, so they
+      # run against the exact versions Render and Docker deploy.
+      - run: npm ci --prefix server
       - name: Audit backend runtime dependencies
         run: npm audit --prefix server --omit=dev --audit-level=high
       - name: Typecheck app + syntax-check server

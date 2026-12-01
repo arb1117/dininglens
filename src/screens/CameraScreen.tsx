@@ -306,6 +306,7 @@ export default function CameraScreen({ navigation, route }: Props) {
           carbs: product.carbs,
           fat: product.fat,
           servingDescription: product.serving_size,
+          missingNutrients: Array.isArray(product.missingNutrients) ? product.missingNutrients : [],
         }],
         mode: 'generic' as const,
       };

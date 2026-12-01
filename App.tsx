@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, SafeAreaView } from 'react-native';
+import { View, Text, TouchableOpacity } from 'react-native';
+// React Native's SafeAreaView adds no inset on Android, which would put the banner under the status bar.
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { getString, getStorageFailureCount, subscribeStorageStatus, retryFailedWrites } from './src/storage/storageClient';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NavigationContainer } from '@react-navigation/native';
@@ -88,7 +90,7 @@ export default function App() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       {storageFailures > 0 && (
-        <SafeAreaView style={{ backgroundColor: '#8A2020' }}>
+        <SafeAreaView edges={['top']} style={{ backgroundColor: '#8A2020' }}>
           <Text style={{ color: '#FFFFFF', padding: 12 }}>Some changes could not be saved on this phone. Keep the app open, free storage, then retry.</Text>
           <TouchableOpacity onPress={() => { void retryFailedWrites(); }}>
             <Text style={{ color: '#FFFFFF', padding: 12, fontWeight: '700' }}>Retry saving</Text>

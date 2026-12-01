@@ -296,12 +296,15 @@ async function searchOpenFoodFacts(query) {
 }
 
 const KJ_PER_KCAL = 4.184;
+const MAX_KCAL_PER_100G = 900;
 
 // Many FoodData Central records list "Energy" twice — once in kJ, once in kcal —
 // and the kJ entry often comes first (dehydrated banana showed 1450 "cal").
 // Some branded records also label a kJ value as KCAL (oatmeal: "1580 KCAL"/100g).
-// The Atwater check that catches this is only safe when all three macros are
-// reported and there is no alcohol, which adds energy the macros don't explain.
+// Search values are per 100 g, and no food exceeds ~900 kcal/100 g (pure fat), so
+// only physically impossible values are corrected, and only when the macros
+// confirm the kJ reading. Plausible values are kept as reported: a missing
+// alcohol entry can't be told apart from no alcohol.
 function energyKcal(nutrients = []) {
   const energy = nutrients.filter(n => String(n.nutrientName).startsWith('Energy'));
   const kcalEntry = energy.find(n => String(n.unitName).toUpperCase() === 'KCAL');
@@ -320,7 +323,7 @@ function energyKcal(nutrients = []) {
   if (protein === null || carbs === null || fat === null || hasAlcohol) return kcal;
 
   const atwater = 4 * protein + 4 * carbs + 9 * fat;
-  if (atwater > 20 && kcal > atwater * 2 && Math.abs(kcal / KJ_PER_KCAL - atwater) < atwater * 0.35) {
+  if (kcal > MAX_KCAL_PER_100G && atwater > 20 && Math.abs(kcal / KJ_PER_KCAL - atwater) < atwater * 0.35) {
     kcal /= KJ_PER_KCAL;
   }
   return kcal;

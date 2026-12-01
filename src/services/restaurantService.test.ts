@@ -15,7 +15,7 @@ it.each(['unavailable', 'network failure'])('retains venue identity when menu re
 
 it('uses the OpenStreetMap brand tag to find a chain menu', async () => {
   mockApi.mockResolvedValueOnce({ ok: true, json: async () => ({
-    placeId: 'osm-node-9', name: 'Chick-fil-A at the MSC', brand: 'Chick-fil-A', website: null, lat: 30, lon: -96,
+    placeId: 'osm-node-9', name: 'MSC Food Court Stand', brand: 'Chick-fil-A', website: null, lat: 30, lon: -96,
   }) } as Response);
   const result = await detectNearbyRestaurant({ lat: 30, lon: -96 });
   expect(result).toMatchObject({ id: 'osm-node-9', chain: 'Chick-fil-A' });

@@ -47,7 +47,7 @@ npm audit --prefix server --omit=dev
 npx expo export --platform all --output-dir dist
 ```
 
-The smoke script checks health plus missing-identity rejection and does not make paid AI calls. December 1 validation: 97 tests in 11 suites passed (101 after review fixes 5520c84); typecheck and lint passed; Android and iOS JavaScript/Hermes exports succeeded; isolated backend smoke passed 7/7. These checks do not establish real-device behavior, external provider uptime, or photo accuracy.
+The smoke script checks health plus missing-identity rejection and does not make paid AI calls. December 1 validation: tests, typecheck, lint and exports pass (run `npm test` for the current count); typecheck and lint passed; Android and iOS JavaScript/Hermes exports succeeded; isolated backend smoke passed 7/7. These checks do not establish real-device behavior, external provider uptime, or photo accuracy.
 
 ## Deploy the backend
 

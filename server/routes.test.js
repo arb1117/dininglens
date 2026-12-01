@@ -229,6 +229,34 @@ describe('handoff regressions', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
+  it('tries the backup when the first server reports an execution error with HTTP 200', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch')
+      .mockImplementationOnce(() => offResponse(200, { elements: [], remark: 'runtime error: Query timed out in "query" at line 1 after 6 seconds.' }))
+      .mockImplementationOnce(() => offResponse(200, { elements: [
+        { type: 'node', id: 5, lat: 30, lon: -96, tags: { amenity: 'restaurant', name: 'Backup Diner' } },
+      ] }));
+    const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
+    expect(res.body.name).toBe('Backup Diner');
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('accepts a genuine empty result from the first server without retrying', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, { elements: [] }));
+    const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
+    expect(res.status).toBe(200);
+    expect(res.body).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('finds the nearest place even when it is listed after many others', async () => {
+    const elements = Array.from({ length: 30 }, (_, i) => ({
+      type: 'node', id: i + 1, lat: 30.0009 - i * 0.00003, lon: -96, tags: { amenity: 'restaurant', name: `Place ${i + 1}` },
+    }));
+    jest.spyOn(global, 'fetch').mockImplementationOnce(() => offResponse(200, { elements }));
+    const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
+    expect(res.body.name).toBe('Place 30');
+  });
+
   it('falls back to the second OpenStreetMap server when the first is busy', async () => {
     jest.spyOn(global, 'fetch')
       .mockImplementationOnce(() => offResponse(504, {}))
@@ -253,6 +281,17 @@ describe('review fixes', () => {
     ] }]));
     const res = await request(app).get('/search?q=review-oatmeal').set(INSTALL);
     expect(res.body[0].calories).toBe(378);
+  });
+
+  it('keeps a plausible kcal value when alcohol is simply not listed', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(usda([{ description: 'Hard seltzer', foodNutrients: [
+      { nutrientName: 'Energy', unitName: 'KCAL', value: 200 },
+      { nutrientName: 'Protein', value: 0 },
+      { nutrientName: 'Carbohydrate, by difference', value: 12 },
+      { nutrientName: 'Total lipid (fat)', value: 0 },
+    ] }]));
+    const res = await request(app).get('/search?q=review-seltzer-no-alcohol').set(INSTALL);
+    expect(res.body[0].calories).toBe(200);
   });
 
   it('keeps explicit kcal for alcoholic foods even when complete macros under-explain it', async () => {

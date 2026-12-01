@@ -6,7 +6,7 @@ export interface Restaurant {
   id: string;
   name: string;
   chain: string;
-  // Place location from Google; callers compute distance from the user's coords.
+  // Place location from OpenStreetMap; callers compute distance from the user's coords.
   placeCoords: { lat: number; lon: number } | null;
   menuItems?: MenuItem[];
 }

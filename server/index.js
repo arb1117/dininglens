@@ -170,9 +170,21 @@ const nutritionResultSchema = z.object({
   protein: z.number().finite().min(0).max(2000),
   carbs: z.number().finite().min(0).max(2000),
   fat: z.number().finite().min(0).max(2000),
-  serving_size: z.string().max(200).optional(),
+  serving_size: z.string().max(200).nullish().transform(v => v ?? undefined),
   source: z.string().max(40).optional(),
 });
+
+// AI lists are validated per item: one malformed entry must not discard the
+// rest. A non-empty list with no valid entries is treated as a provider failure.
+function validNutritionItems(raw, max) {
+  if (!Array.isArray(raw)) throw new Error('AI nutrition output is not an array');
+  const items = raw.slice(0, max).flatMap(item => {
+    const result = nutritionResultSchema.safeParse(item);
+    return result.success ? [result.data] : [];
+  });
+  if (raw.length > 0 && items.length === 0) throw new Error('AI nutrition output had no valid items');
+  return items;
+}
 
 const chatSchema = z.object({
   message: z.string().min(1).max(2000),
@@ -286,13 +298,31 @@ const KJ_PER_KCAL = 4.184;
 
 // Many FoodData Central records list "Energy" twice — once in kJ, once in kcal —
 // and the kJ entry often comes first (dehydrated banana showed 1450 "cal").
-// Explicit source units take precedence: alcohol and incomplete macros make
-// Atwater-based unit guessing unsafe.
+// Some branded records also label a kJ value as KCAL (oatmeal: "1580 KCAL"/100g).
+// The Atwater check that catches this is only safe when all three macros are
+// reported and there is no alcohol, which adds energy the macros don't explain.
 function energyKcal(nutrients = []) {
   const energy = nutrients.filter(n => String(n.nutrientName).startsWith('Energy'));
   const kcalEntry = energy.find(n => String(n.unitName).toUpperCase() === 'KCAL');
   const kjEntry = energy.find(n => String(n.unitName).toUpperCase() === 'KJ');
-  return kcalEntry ? kcalEntry.value || 0 : kjEntry ? (kjEntry.value || 0) / KJ_PER_KCAL : 0;
+  let kcal = kcalEntry ? kcalEntry.value || 0 : kjEntry ? (kjEntry.value || 0) / KJ_PER_KCAL : 0;
+  if (!kcalEntry) return kcal;
+
+  const reported = name => {
+    const value = nutrients.find(n => n.nutrientName === name)?.value;
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  };
+  const protein = reported('Protein');
+  const carbs = reported('Carbohydrate, by difference');
+  const fat = reported('Total lipid (fat)');
+  const hasAlcohol = nutrients.some(n => String(n.nutrientName).startsWith('Alcohol') && n.value > 0);
+  if (protein === null || carbs === null || fat === null || hasAlcohol) return kcal;
+
+  const atwater = 4 * protein + 4 * carbs + 9 * fat;
+  if (atwater > 20 && kcal > atwater * 2 && Math.abs(kcal / KJ_PER_KCAL - atwater) < atwater * 0.35) {
+    kcal /= KJ_PER_KCAL;
+  }
+  return kcal;
 }
 
 async function searchUSDA(query) {
@@ -312,11 +342,7 @@ async function searchUSDA(query) {
     return {
       name: f.description,
       serving_size: hasServing ? `${Math.round(servingAmount * 10) / 10}${unitLabel}` : '100g',
-      calories: Math.round(energyKcal(f.foodNutrients, {
-        protein: get('Protein'),
-        carbs: get('Carbohydrate, by difference'),
-        fat: get('Total lipid (fat)'),
-      }) * scale),
+      calories: Math.round(energyKcal(f.foodNutrients) * scale),
       protein: Math.round(get('Protein') * scale * 10) / 10,
       carbs: Math.round(get('Carbohydrate, by difference') * scale * 10) / 10,
       fat: Math.round(get('Total lipid (fat)') * scale * 10) / 10,
@@ -528,7 +554,7 @@ app.get('/search', searchLimiter, requireActiveEntitlement, async (req, res) => 
   try {
     const parsed = await aiProvider.searchFoodAI(q);
     logDebug('[/search] AI result count:', parsed.length);
-    res.json(z.array(nutritionResultSchema).max(20).parse(parsed).map(item => ({ ...item, source: 'ai' })));
+    res.json(validNutritionItems(parsed, 20).map(item => ({ ...item, source: 'ai' })));
   } catch (err) {
     console.error('[/search] Claude error:', err.message ?? err, 'requestId=', req.requestId);
     sendServerError(res, 'Search failed');
@@ -660,7 +686,7 @@ app.post('/scrape-menu', scrapeLimiter, smallJsonBody, requireActiveEntitlement,
 
     let items = [];
     try {
-      items = z.array(nutritionResultSchema).max(200).parse(await aiProvider.parseMenuText(text, restaurantName));
+      items = validNutritionItems(await aiProvider.parseMenuText(text, restaurantName), 200);
     } catch {
       items = [];
     }
@@ -718,8 +744,10 @@ app.get('/barcode', barcodeLimiter, requireActiveEntitlement, async (req, res) =
       return res.status(422).json({ error: 'no_nutrition', name: p.product_name || null });
     }
 
-    const printedMetric = String(p.serving_size ?? '').match(/(\d+(?:\.\d+)?)\s*(g|ml)\b/i);
-    const servingAmount = numeric(p.serving_quantity) || (printedMetric ? Number(printedMetric[1]) : null);
+    // EU labels print comma decimals ("37,5 g"); reading only "5 g" would scale 7x low.
+    const printedMetric = String(p.serving_size ?? '').match(/(\d+(?:[.,]\d+)?)\s*(g|ml)\b/i);
+    const servingAmount = numeric(p.serving_quantity)
+      || (printedMetric ? Number(printedMetric[1].replace(',', '.')) : null);
     const servingGrams = servingAmount || 100;
     const servingUnit = printedMetric?.[2].toLowerCase() === 'ml' ? 'ml' : 'g';
     const brand = p.brands ? p.brands.split(',')[0].trim() + ' ' : '';

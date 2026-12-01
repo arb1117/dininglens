@@ -218,3 +218,53 @@ describe('handoff regressions', () => {
     }
   });
 });
+
+describe('review fixes', () => {
+  const usda = foods => url => offResponse(200,
+    String(url).includes('api.nal.usda.gov') ? { foods } : { products: [] });
+
+  it('corrects a kJ value mislabeled as KCAL when all macros are reported', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(usda([{ description: 'Oatmeal', foodNutrients: [
+      { nutrientName: 'Energy', unitName: 'KCAL', value: 1580 },
+      { nutrientName: 'Protein', value: 13 },
+      { nutrientName: 'Carbohydrate, by difference', value: 68 },
+      { nutrientName: 'Total lipid (fat)', value: 7 },
+    ] }]));
+    const res = await request(app).get('/search?q=review-oatmeal').set(INSTALL);
+    expect(res.body[0].calories).toBe(378);
+  });
+
+  it('keeps explicit kcal for alcoholic foods even when complete macros under-explain it', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(usda([{ description: 'Liqueur', foodNutrients: [
+      { nutrientName: 'Energy', unitName: 'KCAL', value: 340 },
+      { nutrientName: 'Protein', value: 0 },
+      { nutrientName: 'Carbohydrate, by difference', value: 32 },
+      { nutrientName: 'Total lipid (fat)', value: 0.1 },
+      { nutrientName: 'Alcohol, ethyl', value: 24 },
+    ] }]));
+    const res = await request(app).get('/search?q=review-liqueur').set(INSTALL);
+    expect(res.body[0].calories).toBe(340);
+  });
+
+  it('returns the valid AI search items when one item is malformed', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, {}));
+    aiProvider.searchFoodAI.mockResolvedValue([
+      { name: 'Good', calories: 100, protein: 1, carbs: 1, fat: 1, serving_size: '1 cup' },
+      { name: 'No serving', calories: 200, protein: 2, carbs: 2, fat: 2, serving_size: null },
+      { name: 'Bad', calories: -5, protein: 1, carbs: 1, fat: 1 },
+    ]);
+    const res = await request(app).get('/search?q=review-mixed').set(INSTALL);
+    expect(res.status).toBe(200);
+    expect(res.body.map(item => item.name)).toEqual(['Good', 'No serving']);
+    expect(res.body[1].serving_size).toBeUndefined();
+  });
+
+  it('reads a comma-decimal printed serving on a barcode product', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, {
+      status: 1, product: { product_name: 'Biscuit', serving_size: '1 portion (37,5 g)',
+        nutriments: { 'energy-kcal_100g': 480, proteins_100g: 6, carbohydrates_100g: 70, fat_100g: 20 } },
+    }));
+    const res = await request(app).get('/barcode?code=4000000000001').set(INSTALL);
+    expect(res.body).toMatchObject({ calories: 180, estimatedQuantityGrams: 37.5 });
+  });
+});

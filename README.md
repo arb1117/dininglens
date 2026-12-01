@@ -19,7 +19,7 @@ On macOS/Linux, use `cp .env.example .env`. Edit the new `.env` locally:
 
 - `EXPO_PUBLIC_PROXY_URL=http://YOUR_COMPUTER_LAN_IP:3001` for a physical phone on the same network. A phone's `localhost` points to the phone. Android emulator normally uses `http://10.0.2.2:3001`.
 - `NODE_ENV=development` for local work; keep `BETA_OPEN_ACCESS=true` for the free beta.
-- Set `ANTHROPIC_API_KEY` for photo/label/coach AI, `USDA_API_KEY` for food search capacity, and `GOOGLE_PLACES_API_KEY` for nearby restaurants. Open Food Facts needs no key. Missing keys limit those features.
+- Set `ANTHROPIC_API_KEY` for photo/label/coach AI, `USDA_API_KEY` for food search capacity, Nearby restaurants come from OpenStreetMap and need no key. Open Food Facts needs no key either. Missing keys limit those features.
 - Backend keys must never have an `EXPO_PUBLIC_` prefix. They must not be committed, pasted into review notes, or included in the app bundle.
 
 In terminal 1:

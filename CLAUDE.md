@@ -52,7 +52,7 @@ dininglens/
 │   │   ├── entitlementService.ts  fetchEntitlement() — calls /entitlements/me
 │   │   ├── identityService.ts  getInstallId() — generates + caches UUID
 │   │   ├── menuService.ts      fetchMenu() / fetchVenueMenu() — DineOnCampus + CS50
-│   │   ├── restaurantService.ts  detectNearbyRestaurant() — Places + chain match + scrape
+│   │   ├── restaurantService.ts  detectNearbyRestaurant() — OpenStreetMap + chain match + scrape
 │   │   ├── venueService.ts     detectVenueFull() — GPS → dining hall or restaurant
 │   │   ├── visionService.ts    analyzeImage() — calls /analyze
 │   │   └── providers/
@@ -100,7 +100,7 @@ Copy `.env.example` to `.env` and fill in:
 EXPO_PUBLIC_PROXY_URL=http://<your-local-ip>:3001   # points app at local server
 ANTHROPIC_API_KEY=...
 USDA_API_KEY=...                                     # optional; falls back to DEMO_KEY
-GOOGLE_PLACES_API_KEY=...                            # needed for /detect-restaurant
+OSM_OVERPASS_URLS=                                    # optional; /detect-restaurant uses free public OpenStreetMap servers by default
 CORS_ORIGINS=                                        # leave blank to allow all origins in dev
 ```
 

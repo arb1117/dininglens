@@ -520,12 +520,13 @@ later scripts assume earlier ones logged data.
 - **Pass/fail notes:** ______________________________________
 - **Severity if failed:** Major
 
-### 10.3 Google Places-backed detection
+### 10.3 OpenStreetMap-backed detection
 
 - **Preconditions:** At an independent (non-chain) restaurant.
 - **Steps:** Open the camera flow with location on.
-- **Expected result:** Restaurant name detected via Places; menu scrape attempted;
-  if scrape fails the flow continues with plain AI estimation.
+- **Expected result:** Restaurant name detected from OpenStreetMap; if it lists a
+  website, a menu scrape is attempted; if the place isn't mapped, the lookup is busy,
+  or the scrape fails, the flow continues with plain AI estimation.
 - **Pass/fail notes:** ______________________________________
 - **Severity if failed:** Major
 

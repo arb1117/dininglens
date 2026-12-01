@@ -297,6 +297,7 @@ export default function ProfileScreen() {
       {/* Version — tap 5× to open debug screen */}
       <TouchableOpacity onPress={handleVersionTap} hitSlop={{ top: 12, bottom: 12, left: 20, right: 20 }}>
         <Text style={s.version}>DiningLens {APP_VERSION}</Text>
+        <Text style={s.attribution}>Restaurant data © OpenStreetMap contributors</Text>
       </TouchableOpacity>
     </ScrollView>
 
@@ -420,6 +421,7 @@ const s = StyleSheet.create({
   hkNoticeText: { fontSize: 12, color: '#555', lineHeight: 18 },
 
   version: { fontSize: 12, color: '#555', textAlign: 'center', marginTop: 32 },
+  attribution: { fontSize: 11, color: '#555', textAlign: 'center', marginTop: 4 },
 });
 
 const wm = StyleSheet.create({

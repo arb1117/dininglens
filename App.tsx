@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { View } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { View, Text, TouchableOpacity, SafeAreaView } from 'react-native';
+import { getString, getStorageFailureCount, subscribeStorageStatus, retryFailedWrites } from './src/storage/storageClient';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -62,15 +62,17 @@ export type RootStackParamList = {
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App() {
+  const [storageFailures, setStorageFailures] = useState(getStorageFailureCount);
+  useEffect(() => subscribeStorageStatus(setStorageFailures), []);
   const [initialRoute, setInitialRoute] =
     useState<keyof RootStackParamList | null>(null);
 
   useEffect(() => {
     migrateStorageIfNeeded()
       .then(() => Promise.all([
-        AsyncStorage.getItem('@dininglens_permissions_done'),
-        AsyncStorage.getItem(STORAGE_KEYS.GOALS),
-        AsyncStorage.getItem('@dininglens_goals'),
+        getString('@dininglens_permissions_done'),
+        getString(STORAGE_KEYS.GOALS),
+        getString('@dininglens_goals'),
       ]))
       .then(([permDone, goals, legacyGoals]) => {
         if (!permDone) return setInitialRoute('Permissions');
@@ -85,6 +87,14 @@ export default function App() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      {storageFailures > 0 && (
+        <SafeAreaView style={{ backgroundColor: '#8A2020' }}>
+          <Text style={{ color: '#FFFFFF', padding: 12 }}>Some changes could not be saved on this phone. Keep the app open, free storage, then retry.</Text>
+          <TouchableOpacity onPress={() => { void retryFailedWrites(); }}>
+            <Text style={{ color: '#FFFFFF', padding: 12, fontWeight: '700' }}>Retry saving</Text>
+          </TouchableOpacity>
+        </SafeAreaView>
+      )}
       <MealProvider>
         <NavigationContainer>
           <StatusBar style="light" />

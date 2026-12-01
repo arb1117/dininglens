@@ -72,6 +72,7 @@ export default function CameraScreen({ navigation, route }: Props) {
   const isFocused = useIsFocused();
   // Set once the user picks or dismisses a venue; async auto-detection must not override it.
   const venueChosenManually = useRef(false);
+  const venueLoadId = useRef(0);
 
   const isDiningHallMode = diningHallStatus === 'active';
 
@@ -161,11 +162,11 @@ export default function CameraScreen({ navigation, route }: Props) {
       if (!detected || venueChosenManually.current) return;
       setVenueDistanceKm(isFinite(distanceKm) ? distanceKm : null);
 
-      if (detected.type === 'restaurant' && detected.menuItems?.length) {
+      if (detected.type === 'restaurant') {
         setVenue(detected);
-        setMenuItems(detected.menuItems);
+        setMenuItems(detected.menuItems ?? []);
         setPeriodLabel('Menu');
-        setDiningHallStatus('active');
+        setDiningHallStatus(detected.menuItems?.length ? 'active' : 'inactive');
       } else if (detected.type === 'dining_hall') {
         enableDiningHallModeForVenue(detected);
       }
@@ -174,22 +175,27 @@ export default function CameraScreen({ navigation, route }: Props) {
   }, []);
 
   async function enableDiningHallModeForVenue(venueToLoad = KNOWN_VENUES[0]) {
+    const loadId = ++venueLoadId.current;
+    setVenue(venueToLoad);
+    setMenuItems([]);
     setDiningHallStatus('loading');
     const result = await fetchVenueMenu(venueToLoad, toDateKey(new Date())).catch(() => null);
+    if (loadId !== venueLoadId.current) return;
     if (!result) {
       setDiningHallStatus('inactive');
-      setVenue(null);
+      setVenue(venueToLoad);
       setMenuItems([]);
       setErrorBanner(`${venueToLoad.name} menu unavailable right now — using AI estimates`);
       return;
     }
     setVenue(venueToLoad);
-    setMenuItems(result.items);
+    setMenuItems(result.items.map(item => ({ ...item, nutritionSource: 'published' })));
     setPeriodLabel(result.periodLabel);
     setDiningHallStatus('active');
   }
 
   function disableDiningHallMode() {
+    ++venueLoadId.current;
     venueChosenManually.current = true;
     setDiningHallStatus('inactive');
     setVenue(null);
@@ -248,7 +254,8 @@ export default function CameraScreen({ navigation, route }: Props) {
 
       const result = await analyzeImage(
         imageBase64,
-        isDiningHallMode ? menuItems : undefined
+        isDiningHallMode ? menuItems : undefined,
+        venue ? { name: venue.name, type: venue.type } : undefined
       );
 
       clearTimeout(wakingTimer);
@@ -291,13 +298,14 @@ export default function CameraScreen({ navigation, route }: Props) {
       const analysisResult = {
         detectedItems: [{
           name: product.name,
-          portionMultiplier: (product.estimatedQuantityGrams || 100) / 100,
+          portionMultiplier: 1,
           confidence: 1.0,
           estimatedQuantityGrams: product.estimatedQuantityGrams || 100,
           calories: product.calories,
           protein: product.protein,
           carbs: product.carbs,
           fat: product.fat,
+          servingDescription: product.serving_size,
         }],
         mode: 'generic' as const,
       };
@@ -350,7 +358,8 @@ export default function CameraScreen({ navigation, route }: Props) {
         navigation.navigate('Estimate', { analysisResult: labelResult, source: 'label' });
         return;
       }
-      const analysisResult = await analyzeImage(base64, isDiningHallMode ? menuItems : undefined);
+      const analysisResult = await analyzeImage(base64, isDiningHallMode ? menuItems : undefined,
+        venue ? { name: venue.name, type: venue.type } : undefined);
       clearTimeout(galleryWakingTimer);
       navigation.navigate('Estimate', { analysisResult, imageBase64: base64 });
     } catch (err) {
@@ -384,11 +393,11 @@ export default function CameraScreen({ navigation, route }: Props) {
       }
       if (!detected) { setErrorBanner('No venue found nearby'); return; }
       setVenueDistanceKm(isFinite(distanceKm) ? distanceKm : null);
-      if (detected.type === 'restaurant' && detected.menuItems?.length) {
+      if (detected.type === 'restaurant') {
         setVenue(detected);
-        setMenuItems(detected.menuItems);
+        setMenuItems(detected.menuItems ?? []);
         setPeriodLabel('Menu');
-        setDiningHallStatus('active');
+        setDiningHallStatus(detected.menuItems?.length ? 'active' : 'inactive');
       } else if (detected.type === 'dining_hall') {
         enableDiningHallModeForVenue(detected);
       }
@@ -400,6 +409,7 @@ export default function CameraScreen({ navigation, route }: Props) {
   }
 
   async function handleSelectVenue(result: VenueSearchResult) {
+    ++venueLoadId.current;
     venueChosenManually.current = true;
     closeEatingOutModal();
     setVenueDistanceKm(null);
@@ -461,7 +471,7 @@ export default function CameraScreen({ navigation, route }: Props) {
       >
 
         {/* Active venue — small ambient pill at top */}
-        {diningHallStatus === 'active' && venue && (
+        {venue && (
           <View style={styles.venuePillContainer} pointerEvents="box-none">
             <TouchableOpacity
               style={styles.venuePill}

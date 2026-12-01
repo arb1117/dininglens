@@ -154,10 +154,12 @@ export default function GoalsScreen({ navigation }: Props) {
       if (!p || typeof p !== 'object') return;
       setUseMetric((p.useMetric as boolean) ?? false);
       setHeightFt(p.heightFt ? String(p.heightFt) : '5');
-      setHeightIn(p.heightIn ? String(p.heightIn) : '10');
+      setHeightIn(p.heightIn != null ? String(p.heightIn) : '10');
       setHeightCm(p.heightCm ? String(p.heightCm) : '');
       setUseKg((p.useKg as boolean) ?? false);
-      setWeight(p.weight ? String(p.weight) : '');
+      const storedWeight = p.useKg ? p.weightKg : p.weightLbs;
+      setWeight(typeof storedWeight === 'number' && storedWeight > 0
+        ? String(storedWeight) : p.weight ? String(p.weight) : '');
       setAge(p.age ? String(p.age) : '');
       setSex((p.sex as 'male' | 'female' | 'other' | null) ?? null);
       setActivityDesc((p.activityDescription as string) ?? '');
@@ -186,7 +188,7 @@ export default function GoalsScreen({ navigation }: Props) {
   function toggleMetric() {
     if (!useMetric) {
       const ft = parseInt(heightFt) || 5;
-      const inches = parseInt(heightIn) || 10;
+      const inches = heightIn.trim() === '' ? 10 : Number(heightIn);
       setHeightCm(String(Math.round((ft * 12 + inches) * 2.54)));
     } else {
       const totalIn = Math.round((parseFloat(heightCm) || 178) / 2.54);
@@ -234,7 +236,7 @@ export default function GoalsScreen({ navigation }: Props) {
     const weightKg  = useKg ? weightN : weightN / 2.205;
 
     const ft = parseInt(heightFt) || 5;
-    const inches = parseInt(heightIn) || 10;
+    const inches = heightIn.trim() === '' ? 10 : Number(heightIn);
     const cm = useMetric
       ? parseFloat(heightCm)
       : Math.round((ft * 12 + inches) * 2.54);

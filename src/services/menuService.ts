@@ -11,6 +11,8 @@ export type MenuItem = {
   protein: number;
   carbs: number;
   fat: number;
+  nutritionSource?: 'published' | 'static' | 'estimated';
+  servingDescription?: string;
 };
 
 /** Map of venue names → dineoncampus location IDs. Add new schools here. */

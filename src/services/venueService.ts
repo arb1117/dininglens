@@ -1,6 +1,7 @@
 import * as Location from 'expo-location';
 import { CAMPUS_REGISTRY, SUPPORTED_DINING_VENUES } from '../data/campuses';
 import type { Coords, DiningProvider } from '../data/campuses';
+import type { MenuItem } from './menuService';
 
 export type Venue = {
   id: string;
@@ -11,7 +12,7 @@ export type Venue = {
   locationId: string;
   provider: DiningProvider | 'generic';
   coords: Coords;
-  menuItems?: { id: string; name: string; calories: number; protein: number; carbs: number; fat: number }[];
+  menuItems?: MenuItem[];
 };
 
 export type VenueDetectionResult = {
@@ -106,7 +107,7 @@ export async function detectVenueFull(): Promise<VenueDetectionResult> {
   }
 
   // Fast path: use last known position (instant, no UI prompt)
-  const lastKnown = await Location.getLastKnownPositionAsync({}).catch(() => null);
+  const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: 60_000, requiredAccuracy: 100 }).catch(() => null);
   if (lastKnown) {
     const coords = { lat: lastKnown.coords.latitude, lon: lastKnown.coords.longitude };
     const result = await detectFromCoords(coords);

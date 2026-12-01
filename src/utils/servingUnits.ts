@@ -13,10 +13,10 @@ export function parseQuantity(raw: string): number {
 }
 
 export function parseGramWeight(servingSize: string): number | null {
-  const gm = servingSize.match(/(\d+\.?\d*)\s*g\b/i);
-  if (gm) return parseFloat(gm[1]);
-  const oz = servingSize.match(/(\d+\.?\d*)\s*oz\b/i);
-  if (oz) return parseFloat(oz[1]) * GRAMS_PER_OZ;
+  const gm = servingSize.match(/(\d+\s+\d+\/\d+|\d+\/\d+|\d+\.?\d*)\s*g\b/i);
+  if (gm) return parseQuantity(gm[1]);
+  const oz = servingSize.match(/(\d+\s+\d+\/\d+|\d+\/\d+|\d+\.?\d*)\s*oz\b/i);
+  if (oz) return parseQuantity(oz[1]) * GRAMS_PER_OZ;
   return null;
 }
 
@@ -43,12 +43,20 @@ export function getUnitOptions(servingSize: string): string[] {
   const opts = ['serving'];
   if (parseGramWeight(servingSize)) opts.push('g', 'oz');
   if (parseMlVolume(servingSize)) opts.push('ml', 'fl oz', 'cup', 'tbsp', 'tsp');
-  opts.push('piece', 'slice', 'scoop');
+  const count = parseServingCount(servingSize);
+  if (count) opts.push(count.unit);
   return opts;
 }
 
+export function parseServingCount(servingSize: string): { count: number; unit: string } | null {
+  const match = servingSize.match(/(\d+\s+\d+\/\d+|\d+\/\d+|\d+\.?\d*)\s*(pieces?|slices?|scoops?)\b/i);
+  if (!match) return null;
+  const count = parseQuantity(match[1]);
+  return count > 0 ? { count, unit: match[2].toLowerCase().replace(/s$/, '') } : null;
+}
+
 // How many listed servings `n` of unit `u` equals, given the serving's gram weight and volume.
-export function computeServingMultiplier(n: number, u: string, gw: number | null, ml: number | null): number {
+export function computeServingMultiplier(n: number, u: string, gw: number | null, ml: number | null, servingSize = ''): number {
   if (n <= 0) return 0;
   switch (u) {
     case 'g':     return gw ? n / gw : n;
@@ -58,6 +66,9 @@ export function computeServingMultiplier(n: number, u: string, gw: number | null
     case 'cup':
     case 'tbsp':
     case 'tsp':   return ml ? (n * ML_PER_UNIT[u]) / ml : n;
-    default:      return n; // serving, piece, slice, scoop
+    default: {
+      const count = parseServingCount(servingSize);
+      return count?.unit === u ? n / count.count : n;
+    }
   }
 }

@@ -77,7 +77,16 @@ export default function ProfileScreen() {
     const w = parseFloat(weightInput);
     if (w > 0) setWeightInput(String(round1(next ? w / LBS_PER_KG : w * LBS_PER_KG)));
     getJSON<Record<string, unknown> | null>(STORAGE_KEYS.PROFILE, null)
-      .then(p => setJSON(STORAGE_KEYS.PROFILE, { ...(p ?? {}), useKg: next }))
+      .then(p => {
+        const previousWeight = typeof p?.weight === 'number' ? p.weight : 0;
+        const weightLbs = typeof p?.weightLbs === 'number' ? p.weightLbs
+          : p?.useKg ? previousWeight * LBS_PER_KG : previousWeight;
+        return setJSON(STORAGE_KEYS.PROFILE, {
+          ...(p ?? {}), useKg: next, weightLbs,
+          weightKg: round1(weightLbs / LBS_PER_KG),
+          weight: round1(next ? weightLbs / LBS_PER_KG : weightLbs),
+        });
+      })
       .catch(() => {});
   }
 

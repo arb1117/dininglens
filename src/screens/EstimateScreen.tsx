@@ -64,7 +64,7 @@ function fatSignal(g: number) {
 
 function round1(n: number) { return Math.round(n * 10) / 10; }
 
-type ItemSource = 'ai' | 'menu' | 'barcode' | 'label' | 'manual';
+type ItemSource = 'ai' | 'menu' | 'chain' | 'menu_estimate' | 'barcode' | 'label' | 'manual';
 
 type QuantityUnit = 'count' | 'grams' | 'oz' | 'cups' | 'tbsp' | 'tsp' | 'slices' | 'pieces';
 
@@ -89,6 +89,8 @@ type NormalizedItem = {
 const SOURCE_BADGE: Record<ItemSource, string> = {
   ai:     '📷 AI estimated',
   menu:   '📋 Menu matched',
+  chain:  '📋 Saved chain menu',
+  menu_estimate: '📋 Estimated from menu text',
   barcode:'📦 Barcode scanned',
   label:  '🏷 Read from label',
   manual: '🔍 Manually added',
@@ -116,20 +118,24 @@ function buildInitialItems(
 
   if (analysisResult.mode === 'dining_hall') {
     return analysisResult.detectedItems
-      .map(detected => {
+      .map((detected, index) => {
         const best = findBestMenuMatch(detected.name, menuItems);
         if (!best) return null;
         const { item: match } = best;
         const scale = menuServingScale(detected);
         return {
-          id: match.id,
+          id: `${match.id}-${index}`,
           name: match.name,
           cal: Math.round(match.calories * scale),
           protein: round1(match.protein * scale),
           carbs: round1(match.carbs * scale),
           fat: round1(match.fat * scale),
           confidence: detected.confidence,
-          source: 'menu' as ItemSource,
+          source: (match.nutritionSource === 'estimated' ? 'menu_estimate'
+            : match.nutritionSource === 'static' ? 'chain' : 'menu') as ItemSource,
+          quantity: scale,
+          unit: 'servings',
+          servingDescription: match.servingDescription ?? '1 menu serving',
         };
       })
       .filter((x) => x !== null) as NormalizedItem[];
@@ -150,7 +156,7 @@ function buildInitialItems(
   }
 
   const src: ItemSource = routeSource === 'barcode' ? 'barcode' : 'ai';
-  const enriched = menuItems.length > 0 ? applyMenuMatches(analysisResult.detectedItems, menuItems) : analysisResult.detectedItems;
+  const enriched = src !== 'barcode' && menuItems.length > 0 ? applyMenuMatches(analysisResult.detectedItems, menuItems) : analysisResult.detectedItems;
   return enriched.map((item, i) => ({
     id: `generic-${i}`,
     name: item.name,
@@ -434,6 +440,9 @@ export default function EstimateScreen({ navigation, route }: Props) {
         ).catch(() => {});
       }
       setItems(newItems);
+      setQuantityMultipliers({});
+      setCountEdits({});
+      setAmountEdits({});
       setPortions(Object.fromEntries(newItems.map(i => [i.id, 'medium' as VisualPortion])));
       setFeedbackText('');
       setHasReanalyzed(true);
@@ -571,7 +580,8 @@ export default function EstimateScreen({ navigation, route }: Props) {
   const timeoutError = !hasReanalyzed && analysisResult?.reason === 'timeout';
   const parseError = !hasReanalyzed && analysisResult?.reason === 'parse_error';
   const isFallback = !hasReanalyzed && !analysisResult;
-  const usedMenu = items.some(i => i.source === 'menu');
+  const usedMenu = items.some(i => i.source === 'menu' || i.source === 'chain' || i.source === 'menu_estimate');
+  const usesEstimatedMenu = items.some(i => i.source === 'menu_estimate');
   const sectionTitle = noFoodError ? 'No Food Detected' :
     (timeoutError || parseError || analysisError) ? 'Analysis Failed' : 'What you ate';
 
@@ -618,7 +628,7 @@ export default function EstimateScreen({ navigation, route }: Props) {
         {noLabelError && (
           <View style={styles.imageQualityBanner}>
             <Text style={styles.imageQualityText}>
-              Couldn't read calories on that label — get closer with the numbers in focus, or add the item below
+              Couldn't read all nutrition values — get closer with calories and macros in focus, or add the item below
             </Text>
             <TouchableOpacity style={styles.retakeBtn} onPress={() => navigation.pop()}>
               <Text style={styles.retakeBtnText}>Retake</Text>
@@ -857,7 +867,7 @@ export default function EstimateScreen({ navigation, route }: Props) {
         {/* Totals card with traffic lights */}
         <View style={styles.totalsCard}>
           {venue && usedMenu && (
-            <Text style={styles.estimateStatusTeal}>✓ Using {venue.name} menu</Text>
+            <Text style={styles.estimateStatusTeal}>{usesEstimatedMenu ? 'Menu nutrition is AI estimated — check portions' : `Using ${venue.name} menu — check portions`}</Text>
           )}
           {source === 'barcode' && (
             <Text style={styles.estimateStatusTeal}>✓ Exact product data</Text>

@@ -4,7 +4,7 @@ import { apiFetch } from './apiClient';
 export type DetectedItem = {
   name: string;
   portionMultiplier: number;
-  confidence: number;
+  confidence?: number;
   estimatedQuantityGrams?: number;
   estimatedQuantity?: string;
   // Dining-hall / restaurant mode: number of menu servings visible
@@ -51,8 +51,8 @@ export function describeAnalysisError(err: unknown): string {
   }
 }
 
-export function analyzeImage(imageBase64: string, menuItems?: MenuItem[]): Promise<AnalysisResult> {
-  return postImage('/analyze', { imageBase64, menuItems: menuItems ? capMenu(menuItems) : undefined });
+export function analyzeImage(imageBase64: string, menuItems?: MenuItem[], venueContext?: { name: string; type: string }): Promise<AnalysisResult> {
+  return postImage('/analyze', { imageBase64, menuItems: menuItems ? capMenu(menuItems) : undefined, venueContext });
 }
 
 export function readNutritionLabel(imageBase64: string): Promise<AnalysisResult> {

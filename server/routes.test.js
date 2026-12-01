@@ -39,7 +39,7 @@ describe('POST /read-label', () => {
     expect(res.body.mode).toBe('generic');
     expect(res.body.detectedItems).toEqual([expect.objectContaining({
       name: 'Grilled Chicken', calories: 230, protein: 43, carbs: 0, fat: 5,
-      confidence: 1, servingDescription: '1 breast (140g)',
+      servingDescription: '1 breast (140g)',
     })]);
   });
 
@@ -125,5 +125,96 @@ describe('BETA_OPEN_ACCESS', () => {
     expect(svc.canUseCoach('beta-on')).toBe(true);
     svc.incrementCoachUsage('beta-on');
     expect(svc.canUseCoach('beta-on')).toBe(false);
+  });
+});
+
+describe('handoff regressions', () => {
+  it('scales a printed 50g barcode serving even when serving_quantity is missing', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, {
+      status: 1, product: { product_name: 'Bar', serving_size: '1 bar (50g)',
+        nutriments: { 'energy-kcal_100g': 500, proteins_100g: 20, carbohydrates_100g: 50, fat_100g: 20 } },
+    }));
+    const res = await request(app).get('/barcode?code=5555555555555').set(INSTALL);
+    expect(res.body).toMatchObject({ calories: 250, protein: 10, serving_size: '1 bar (50g)', estimatedQuantityGrams: 50 });
+  });
+
+  it('labels unconvertible barcode servings as 100g rather than inventing a serving weight', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, {
+      status: 1, product: { product_name: 'Bar', serving_size: '1 bar', nutriments: { 'energy-kcal_100g': 500 } },
+    }));
+    const res = await request(app).get('/barcode?code=5555555555556').set(INSTALL);
+    expect(res.body).toMatchObject({ calories: 500, serving_size: '100g' });
+  });
+
+  it('accepts an explicitly zero-calorie barcode product', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, {
+      status: 1, product: { product_name: 'Water', nutriments: { 'energy-kcal_100g': 0 } },
+    }));
+    expect((await request(app).get('/barcode?code=5555555555557').set(INSTALL)).body.calories).toBe(0);
+  });
+
+  it('does not turn missing label macros into zeroes', async () => {
+    aiProvider.readNutritionLabel.mockResolvedValue({ found: true, name: 'Card', calories: 230, protein: null, carbs: null, fat: null });
+    const res = await request(app).post('/read-label').set(INSTALL).send({ imageBase64: IMAGE });
+    expect(res.body.reason).toBe('no_label');
+    expect(res.body.detectedItems).toEqual([]);
+  });
+
+  it('rejects malformed AI fallback nutrition instead of returning successful food results', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, {}));
+    aiProvider.searchFoodAI.mockResolvedValue([{ name: 'Bad output', calories: -99, protein: 'invalid', carbs: 0, fat: 0 }]);
+    const res = await request(app).get('/search?q=regression-invalid-food').set(INSTALL);
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ error: 'Search failed' });
+  });
+
+  it('preserves explicit kcal even when other macros do not explain the energy', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(url => offResponse(200, String(url).includes('api.nal.usda.gov') ? {
+      foods: [{ description: 'Alcoholic drink', foodNutrients: [
+        { nutrientName: 'Energy', unitName: 'KCAL', value: 160 },
+        { nutrientName: 'Carbohydrate, by difference', value: 10 },
+      ] }],
+    } : { products: [] }));
+    const res = await request(app).get('/search?q=alcoholic-drink').set(INSTALL);
+    expect(res.body[0].calories).toBe(160);
+  });
+
+  it('validates coach requests before consuming quota', async () => {
+    const service = require('./services/entitlementService');
+    const before = service.getUsageSnapshot('jest-install-routes-01');
+    const res = await request(app).post('/chat').set(INSTALL).send({});
+    expect(res.status).toBe(400);
+    expect(service.getUsageSnapshot('jest-install-routes-01').coachMessagesRemaining).toBe(before.coachMessagesRemaining);
+  });
+
+  it('rejects invalid previous items before calling reanalysis', async () => {
+    const res = await request(app).post('/reanalyze').set(INSTALL).send({ imageBase64: IMAGE, feedback: 'fix it', previousItems: [null] });
+    expect(res.status).toBe(400);
+  });
+
+  it('passes bounded venue context even when no menu is available', async () => {
+    aiProvider.analyzeMealImage.mockResolvedValue({ mode: 'generic', detectedItems: [] });
+    const venueContext = { name: 'Local Cafe', type: 'restaurant' };
+    const res = await request(app).post('/analyze').set(INSTALL).send({ imageBase64: IMAGE, venueContext });
+    expect(res.status).toBe(200);
+    expect(aiProvider.analyzeMealImage).toHaveBeenLastCalledWith(IMAGE, undefined, venueContext);
+  });
+
+  it('chooses the nearest returned restaurant instead of the most prominent one', async () => {
+    const oldKey = process.env.GOOGLE_PLACES_API_KEY;
+    process.env.GOOGLE_PLACES_API_KEY = 'test-placeholder';
+    jest.spyOn(global, 'fetch')
+      .mockImplementationOnce(() => offResponse(200, { status: 'OK', results: [
+        { place_id: 'far', name: 'Far Cafe', geometry: { location: { lat: 30.0008, lng: -96 } } },
+        { place_id: 'near', name: 'Near Cafe', geometry: { location: { lat: 30.0001, lng: -96 } } },
+      ] }))
+      .mockImplementationOnce(() => offResponse(200, { result: {} }));
+    try {
+      const res = await request(app).post('/detect-restaurant').set(INSTALL).send({ lat: 30, lon: -96 });
+      expect(res.body.placeId).toBe('near');
+    } finally {
+      if (oldKey === undefined) delete process.env.GOOGLE_PLACES_API_KEY;
+      else process.env.GOOGLE_PLACES_API_KEY = oldKey;
+    }
   });
 });

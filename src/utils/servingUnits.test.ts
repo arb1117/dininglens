@@ -49,11 +49,20 @@ describe('getUnitOptions', () => {
     expect(getUnitOptions('1 cup (30g)')).toEqual(expect.arrayContaining(['g', 'oz', 'cup', 'tbsp', 'ml']));
   });
   it('offers only generic units when nothing is parseable', () => {
-    expect(getUnitOptions('1 serving')).toEqual(['serving', 'piece', 'slice', 'scoop']);
+    expect(getUnitOptions('1 serving')).toEqual(['serving']);
   });
 });
 
 describe('computeServingMultiplier', () => {
+  it('uses the number of slices in a labeled serving', () => {
+    expect(computeServingMultiplier(1, 'slice', 56, null, '2 slices (56g)')).toBe(0.5);
+    expect(getUnitOptions('2 slices (56g)')).toContain('slice');
+    expect(getUnitOptions('100g')).not.toContain('slice');
+  });
+  it('reads fractional weight without turning a denominator into the portion', () => {
+    expect(parseGramWeight('1/2 oz')).toBeCloseTo(14.175);
+    expect(parseGramWeight('1 1/2 oz')).toBeCloseTo(42.525);
+  });
   it('scales grams against the serving weight', () => {
     expect(computeServingMultiplier(60, 'g', 30, null)).toBe(2);
   });

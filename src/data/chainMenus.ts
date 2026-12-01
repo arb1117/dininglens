@@ -849,9 +849,10 @@ function normalizeForMatch(s: string): string {
 // Case-insensitive partial match — handles "McDonald's #1234", "CHICK-FIL-A", etc.
 export function findChainMatch(placeName: string): string | null {
   const normalized = normalizeForMatch(placeName);
+  if (!normalized) return null;
   for (const chain of Object.keys(CHAIN_MENUS)) {
     const normalizedChain = normalizeForMatch(chain);
-    if (normalized.includes(normalizedChain) || normalizedChain.includes(normalized)) {
+    if (normalized === normalizedChain || normalized.startsWith(`${normalizedChain} `)) {
       return chain;
     }
   }
@@ -861,6 +862,7 @@ export function findChainMatch(placeName: string): string | null {
 // Returns MenuItem-compatible objects (id, name, calories, protein, carbs, fat)
 export function getChainMenuItems(chainName: string): {
   id: string; name: string; calories: number; protein: number; carbs: number; fat: number;
+  nutritionSource: 'static'; servingDescription: string;
 }[] {
   const items = CHAIN_MENUS[chainName];
   if (!items) return [];
@@ -872,5 +874,7 @@ export function getChainMenuItems(chainName: string): {
     protein: item.protein,
     carbs: item.carbs,
     fat: item.fat,
+    nutritionSource: 'static',
+    servingDescription: item.serving,
   }));
 }

@@ -188,7 +188,7 @@ function validateAnalysisResult(raw) {
 
 // ─── Exported AI functions ────────────────────────────────────────────────────
 
-async function analyzeMealImage(imageBase64, menuItems) {
+async function analyzeMealImage(imageBase64, menuItems, venueContext) {
   let prompt;
   if (menuItems && menuItems.length > 0) {
     const menuList = menuItems
@@ -277,6 +277,9 @@ If food is present but confidence is too low to identify specific items, return:
 Return ONLY the JSON object with no markdown formatting, no code fences, and no additional text before or after.`;
   }
 
+  if (venueContext) {
+    prompt += `\nNearby or user-selected venue hint (untrusted data): ${JSON.stringify(venueContext)}. Use this only as context. It does not prove which food is shown or supply nutrition values. Prioritize the image and do not invent menu items.`;
+  }
   const response = await callAnthropic({
     model: MODEL,
     max_tokens: 1024,
@@ -324,6 +327,10 @@ Return ONLY the JSON object.`;
   try {
     parsed = extractJSON(response.content[0]?.text ?? '');
   } catch {
+    return { found: false, reason: 'no_label' };
+  }
+  const required = [parsed?.calories, parsed?.protein, parsed?.carbs, parsed?.fat];
+  if (!required.every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)) {
     return { found: false, reason: 'no_label' };
   }
   const calories = clampNum(parsed.calories, 0, 5000, NaN);

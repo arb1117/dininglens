@@ -4,8 +4,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
-const dns = require('dns').promises;
-const net = require('net');
+const { fetchPublicHtml } = require('./services/publicMenuFetch');
 const identityMiddleware          = require('./middleware/identity');
 const entitlementService          = require('./services/entitlementService');
 const requireActiveEntitlement    = require('./middleware/requireActiveEntitlement');
@@ -151,6 +150,7 @@ function validate(schema, body, res) {
 
 const analyzeSchema = z.object({
   imageBase64: z.string().min(100).max(15_000_000),
+  venueContext: z.object({ name: z.string().min(1).max(200), type: z.enum(['dining_hall', 'restaurant']) }).optional(),
   // max(200) on array and max(200) on name prevent oversized payloads from menu data
   menuItems: z.array(z.object({
     name: z.string().max(200), calories: z.number(), protein: z.number(), carbs: z.number(), fat: z.number(),
@@ -161,7 +161,17 @@ const readLabelSchema = z.object({ imageBase64: z.string().min(100).max(15_000_0
 
 const reanalyzeSchema = analyzeSchema.extend({
   feedback: z.string().min(1).max(500),
-  previousItems: z.array(z.any()).optional(),
+  previousItems: z.array(z.object({ name: z.string().min(1).max(200) })).max(200).optional(),
+});
+
+const nutritionResultSchema = z.object({
+  name: z.string().trim().min(1).max(200),
+  calories: z.number().finite().min(0).max(10000),
+  protein: z.number().finite().min(0).max(2000),
+  carbs: z.number().finite().min(0).max(2000),
+  fat: z.number().finite().min(0).max(2000),
+  serving_size: z.string().max(200).optional(),
+  source: z.string().max(40).optional(),
 });
 
 const chatSchema = z.object({
@@ -223,55 +233,6 @@ const interpretSchema = z.object({
   caloriesPerServing: z.number().optional(),
 });
 
-function isPrivateIPv4(ip) {
-  const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some(n => !Number.isInteger(n))) return true;
-  const [a, b] = parts;
-  return (
-    a === 10 ||
-    a === 127 ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 169 && b === 254) ||
-    a === 0 ||
-    a >= 224
-  );
-}
-
-function isPrivateIP(ip) {
-  if (net.isIPv4(ip)) return isPrivateIPv4(ip);
-  if (net.isIPv6(ip)) {
-    const lower = ip.toLowerCase();
-    return lower === '::1' || lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:');
-  }
-  return true;
-}
-
-async function assertPublicHttpsUrl(rawUrl) {
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {
-    throw Object.assign(new Error('Invalid URL'), { statusCode: 400 });
-  }
-
-  if (parsed.protocol !== 'https:') {
-    throw Object.assign(new Error('Only HTTPS URLs are supported'), { statusCode: 400 });
-  }
-
-  const hostname = parsed.hostname.toLowerCase();
-  if (hostname === 'localhost' || hostname.endsWith('.local')) {
-    throw Object.assign(new Error('Private hostnames are not supported'), { statusCode: 400 });
-  }
-
-  const records = await dns.lookup(hostname, { all: true, verbatim: true });
-  if (!records.length || records.some(record => isPrivateIP(record.address))) {
-    throw Object.assign(new Error('Private network URLs are not supported'), { statusCode: 400 });
-  }
-
-  return parsed.toString();
-}
-
 // ─── Data sources ──────────────────────────────────────────────────────────
 
 async function searchOpenFoodFacts(query) {
@@ -325,18 +286,13 @@ const KJ_PER_KCAL = 4.184;
 
 // Many FoodData Central records list "Energy" twice — once in kJ, once in kcal —
 // and the kJ entry often comes first (dehydrated banana showed 1450 "cal").
-// Some branded records also label a kJ value as KCAL (oatmeal: "1580 KCAL"/100g),
-// so a value far above the Atwater estimate from macros is treated as kJ.
-function energyKcal(nutrients = [], macros) {
+// Explicit source units take precedence: alcohol and incomplete macros make
+// Atwater-based unit guessing unsafe.
+function energyKcal(nutrients = []) {
   const energy = nutrients.filter(n => String(n.nutrientName).startsWith('Energy'));
   const kcalEntry = energy.find(n => String(n.unitName).toUpperCase() === 'KCAL');
   const kjEntry = energy.find(n => String(n.unitName).toUpperCase() === 'KJ');
-  let kcal = kcalEntry ? kcalEntry.value || 0 : kjEntry ? (kjEntry.value || 0) / KJ_PER_KCAL : 0;
-  const atwater = 4 * macros.protein + 4 * macros.carbs + 9 * macros.fat;
-  if (atwater > 20 && kcal > atwater * 2 && Math.abs(kcal / KJ_PER_KCAL - atwater) < atwater * 0.35) {
-    kcal /= KJ_PER_KCAL;
-  }
-  return kcal;
+  return kcalEntry ? kcalEntry.value || 0 : kjEntry ? (kjEntry.value || 0) / KJ_PER_KCAL : 0;
 }
 
 async function searchUSDA(query) {
@@ -375,11 +331,11 @@ app.post('/analyze', aiLimiter, requireActiveEntitlement, largeJsonBody, async (
   console.log('[/analyze] request received');
   const body = validate(analyzeSchema, req.body, res);
   if (!body) return;
-  const { imageBase64, menuItems } = body;
+  const { imageBase64, menuItems, venueContext } = body;
   if (imageTooLarge(imageBase64)) return sendImageTooLarge(res);
   logDebug(`[/analyze] imageBase64 length: ${imageBase64.length}, menuItems: ${menuItems?.length ?? 0}`);
   try {
-    const result = await aiProvider.analyzeMealImage(imageBase64, menuItems);
+    const result = await aiProvider.analyzeMealImage(imageBase64, menuItems, venueContext);
     console.log('[/analyze] items:', result.detectedItems?.length, 'reason:', result.reason ?? 'none');
     res.json(result);
   } catch (err) {
@@ -401,7 +357,8 @@ app.post('/read-label', aiLimiter, requireActiveEntitlement, largeJsonBody, asyn
   if (imageTooLarge(imageBase64)) return sendImageTooLarge(res);
   try {
     const label = await aiProvider.readNutritionLabel(imageBase64);
-    if (!label.found) {
+    if (!label.found || ![label.calories, label.protein, label.carbs, label.fat]
+      .every(value => typeof value === 'number' && Number.isFinite(value) && value >= 0)) {
       console.log('[/read-label] no readable label');
       return res.json({ detectedItems: [], mode: 'generic', reason: 'no_label' });
     }
@@ -411,7 +368,6 @@ app.post('/read-label', aiLimiter, requireActiveEntitlement, largeJsonBody, asyn
       detectedItems: [{
         name: label.name,
         portionMultiplier: 1,
-        confidence: 1,
         calories: label.calories,
         protein: label.protein,
         carbs: label.carbs,
@@ -515,7 +471,7 @@ app.post('/lookup', aiLimiter, smallJsonBody, requireActiveEntitlement, async (r
   try {
     const parsed = await aiProvider.lookupFoodAI(query);
     logDebug('[/lookup] AI result:', parsed);
-    res.json(parsed);
+    res.json({ ...nutritionResultSchema.parse(parsed), source: 'ai' });
   } catch (err) {
     console.error('[/lookup] Error:', err.message ?? err, 'requestId=', req.requestId);
     sendServerError(res, 'Lookup failed');
@@ -572,7 +528,7 @@ app.get('/search', searchLimiter, requireActiveEntitlement, async (req, res) => 
   try {
     const parsed = await aiProvider.searchFoodAI(q);
     logDebug('[/search] AI result count:', parsed.length);
-    res.json(parsed);
+    res.json(z.array(nutritionResultSchema).max(20).parse(parsed).map(item => ({ ...item, source: 'ai' })));
   } catch (err) {
     console.error('[/search] Claude error:', err.message ?? err, 'requestId=', req.requestId);
     sendServerError(res, 'Search failed');
@@ -602,7 +558,12 @@ app.post('/detect-restaurant', detectRestaurantLimiter, smallJsonBody, requireAc
 
     if (!nearbyData.results?.length) return res.json(null);
 
-    const place = nearbyData.results[0];
+    const distanceSquared = place => {
+      const loc = place.geometry?.location;
+      return typeof loc?.lat === 'number' && typeof loc?.lng === 'number'
+        ? (loc.lat - lat) ** 2 + ((loc.lng - lon) * Math.cos(lat * Math.PI / 180)) ** 2 : Infinity;
+    };
+    const place = [...nearbyData.results].sort((a, b) => distanceSquared(a) - distanceSquared(b))[0];
     const placeId = place.place_id;
     const name = place.name;
 
@@ -635,7 +596,8 @@ const SCRAPE_MENU_ENABLED = (process.env.SCRAPE_MENU_ENABLED ?? 'true') === 'tru
 function normalizeScrapeKey(website) {
   try {
     const u = new URL(website);
-    return (u.hostname + u.pathname).toLowerCase().replace(/\/+$/, '');
+    u.hash = '';
+    return u.toString();
   } catch {
     return website.toLowerCase();
   }
@@ -683,24 +645,7 @@ app.post('/scrape-menu', scrapeLimiter, smallJsonBody, requireActiveEntitlement,
   incrementScrapeUsage(req.actor.id);
 
   try {
-    const safeWebsite = await assertPublicHttpsUrl(website);
-
-    // Fetch the website HTML (best-effort; JS-rendered sites will return minimal content)
-    const pageRes = await fetch(safeWebsite, {
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; DiningLens/1.0)' },
-      signal: AbortSignal.timeout(8000),
-    });
-    await assertPublicHttpsUrl(pageRes.url);
-    const contentLength = Number(pageRes.headers.get('content-length') || 0);
-    if (contentLength > MAX_SCRAPE_BYTES) {
-      cacheScrapeEmptyResult(cacheKey);
-      return res.status(413).json({ error: 'Menu page is too large' });
-    }
-    const html = await pageRes.text();
-    if (html.length > MAX_SCRAPE_BYTES) {
-      cacheScrapeEmptyResult(cacheKey);
-      return res.status(413).json({ error: 'Menu page is too large' });
-    }
+    const { url: safeWebsite, html } = await fetchPublicHtml(website, { maxBytes: MAX_SCRAPE_BYTES });
 
     // Strip HTML tags and collapse whitespace for cleaner Claude input
     const text = html
@@ -715,7 +660,7 @@ app.post('/scrape-menu', scrapeLimiter, smallJsonBody, requireActiveEntitlement,
 
     let items = [];
     try {
-      items = await aiProvider.parseMenuText(text, restaurantName);
+      items = z.array(nutritionResultSchema).max(200).parse(await aiProvider.parseMenuText(text, restaurantName));
     } catch {
       items = [];
     }
@@ -760,28 +705,34 @@ app.get('/barcode', barcodeLimiter, requireActiveEntitlement, async (req, res) =
     const p = data.product;
     const n = p.nutriments || {};
 
-    const pro100g = n['proteins_100g'] || 0;
-    const carb100g = n['carbohydrates_100g'] || 0;
-    const fat100g = n['fat_100g'] || 0;
-    const cal100g = n['energy-kcal_100g'] || (n['energy_100g'] ? n['energy_100g'] / KJ_PER_KCAL : 0);
+    const numeric = value => value !== null && value !== undefined && value !== ''
+      && Number.isFinite(Number(value)) && Number(value) >= 0 ? Number(value) : null;
+    const pro100g = numeric(n['proteins_100g']) ?? 0;
+    const carb100g = numeric(n['carbohydrates_100g']) ?? 0;
+    const fat100g = numeric(n['fat_100g']) ?? 0;
+    const cal100g = numeric(n['energy-kcal_100g'])
+      ?? (numeric(n['energy_100g']) !== null ? numeric(n['energy_100g']) / KJ_PER_KCAL : null);
 
-    if (!cal100g && !pro100g && !carb100g && !fat100g) {
+    if (cal100g === null) {
       console.log(`[/barcode] no nutrition data: ${code}`);
       return res.status(422).json({ error: 'no_nutrition', name: p.product_name || null });
     }
 
-    const servingGrams = parseFloat(p.serving_quantity) || 100;
+    const printedMetric = String(p.serving_size ?? '').match(/(\d+(?:\.\d+)?)\s*(g|ml)\b/i);
+    const servingAmount = numeric(p.serving_quantity) || (printedMetric ? Number(printedMetric[1]) : null);
+    const servingGrams = servingAmount || 100;
+    const servingUnit = printedMetric?.[2].toLowerCase() === 'ml' ? 'ml' : 'g';
     const brand = p.brands ? p.brands.split(',')[0].trim() + ' ' : '';
     const name = `${brand}${p.product_name || 'Unknown Product'}`.trim();
 
     const result = {
       name,
-      serving_size: p.serving_size || `${servingGrams}g`,
+      serving_size: servingAmount ? p.serving_size || `${servingGrams}${servingUnit}` : '100g',
       calories: Math.round((cal100g * servingGrams) / 100),
       protein: Math.round((pro100g * servingGrams) / 100 * 10) / 10,
       carbs: Math.round((carb100g * servingGrams) / 100 * 10) / 10,
       fat: Math.round((fat100g * servingGrams) / 100 * 10) / 10,
-      estimatedQuantityGrams: servingGrams,
+      estimatedQuantityGrams: servingUnit === 'g' ? servingGrams : undefined,
       source: 'barcode',
     };
     console.log(`[/barcode] found: ${name}, serving=${servingGrams}g, cal=${result.calories}`);
@@ -811,7 +762,12 @@ app.post('/estimate-exercise', aiLimiter, smallJsonBody, requireActiveEntitlemen
 
 // ─── /chat ───────────────────────────────────────────────────────────────────
 
-app.post('/chat', aiLimiter, smallJsonBody, requireActiveEntitlement, requireCoachQuota, async (req, res) => {
+app.post('/chat', aiLimiter, smallJsonBody, requireActiveEntitlement, (req, res, next) => {
+  const body = validate(chatSchema, req.body, res);
+  if (!body) return;
+  req.body = body;
+  next();
+}, requireCoachQuota, async (req, res) => {
   console.log('[/chat] request received');
   const body = validate(chatSchema, req.body, res);
   if (!body) return;

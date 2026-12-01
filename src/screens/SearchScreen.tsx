@@ -122,7 +122,7 @@ export default function SearchScreen({ navigation, route }: Props) {
   useEffect(() => {
     const venueName = nearbyVenue?.name;
     if (!venueName || !query.trim()) { setVenueMemoryResults([]); return; }
-    getVenueItemSuggestions(venueName, query.trim())
+    getVenueItemSuggestions(venueName, query.trim(), { venueId: nearbyVenue?.id })
       .then(entries => setVenueMemoryResults(entries.map(e => ({
         name: e.itemName,
         calories: e.calories,
@@ -366,7 +366,7 @@ export default function SearchScreen({ navigation, route }: Props) {
 
   const gramWeight = sheet ? parseGramWeight(sheet.servingSize) : null;
   const mlVolume   = sheet ? parseMlVolume(sheet.servingSize)   : null;
-  const servings   = computeServingMultiplier(parseFloat(amount) || 0, unit, gramWeight, mlVolume);
+  const servings   = computeServingMultiplier(parseFloat(amount) || 0, unit, gramWeight, mlVolume, sheet?.servingSize);
 
   const scaledCal     = sheet ? Math.round(sheet.baseCal     * servings) : 0;
   const scaledProtein = sheet ? round1(sheet.baseProtein * servings) : 0;

@@ -3,6 +3,20 @@ import { STORAGE_KEYS } from '../storage/storageKeys';
 import { getEnvelope, setEnvelope } from '../storage/storageClient';
 import { sanitizeArray, sanitizeVenueMemoryEntry } from '../storage/storageValidation';
 const MAX_VENUE_MEMORY = 1000;
+type VenueIdentity = { venueId?: string; placeId?: string };
+let writes: Promise<unknown> = Promise.resolve();
+
+function serializeWrite<T>(operation: () => Promise<T>): Promise<T> {
+  const result = writes.then(operation, operation);
+  writes = result.catch(() => {});
+  return result;
+}
+
+function sameVenue(entry: StoredVenueMemoryEntry, name: string, identity?: VenueIdentity): boolean {
+  if (identity?.placeId) return entry.placeId === identity.placeId;
+  if (identity?.venueId) return entry.venueId === identity.venueId;
+  return !entry.placeId && !entry.venueId && entry.normalizedVenueName === normalize(name);
+}
 
 function uid(): string {
   return `vm_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -34,10 +48,11 @@ async function saveAll(entries: StoredVenueMemoryEntry[]): Promise<void> {
   await setEnvelope(STORAGE_KEYS.VENUE_MEMORY, capped);
 }
 
-export async function listVenueMemory(venueName?: string): Promise<StoredVenueMemoryEntry[]> {
+export async function listVenueMemory(venueName?: string, identity?: VenueIdentity): Promise<StoredVenueMemoryEntry[]> {
+  await writes;
   const entries = await loadAll();
   const filtered = venueName
-    ? entries.filter(e => e.normalizedVenueName === normalize(venueName))
+    ? entries.filter(e => sameVenue(e, venueName, identity))
     : entries;
   return filtered.sort((a, b) => (b.useCount || 0) - (a.useCount || 0));
 }
@@ -48,11 +63,20 @@ export async function recordVenueMeal(
   macros: { calories: number; protein: number; carbs: number; fat: number },
   opts?: { venueId?: string; placeId?: string; servingDescription?: string; source?: StoredVenueMemoryEntry['source'] }
 ): Promise<StoredVenueMemoryEntry> {
+  return serializeWrite(() => recordVenueMealUnlocked(venueName, itemName, macros, opts));
+}
+
+async function recordVenueMealUnlocked(
+  venueName: string,
+  itemName: string,
+  macros: { calories: number; protein: number; carbs: number; fat: number },
+  opts?: VenueIdentity & { servingDescription?: string; source?: StoredVenueMemoryEntry['source'] }
+): Promise<StoredVenueMemoryEntry> {
   const entries = await loadAll();
   const nVenue = normalize(venueName);
   const nItem = normalize(itemName);
   const existing = entries.find(
-    e => e.normalizedVenueName === nVenue && e.normalizedItemName === nItem
+    e => sameVenue(e, venueName, opts) && e.normalizedItemName === nItem
   );
   const now = new Date().toISOString();
   if (existing) {
@@ -64,6 +88,7 @@ export async function recordVenueMeal(
     existing.lastUsedAt = now;
     existing.updatedAt = now;
     if (opts?.servingDescription) existing.servingDescription = opts.servingDescription;
+    if (opts?.source) existing.source = opts.source;
     await saveAll(entries);
     return existing;
   }
@@ -92,30 +117,34 @@ export async function recordVenueMeal(
 
 export async function findVenueItem(
   venueName: string,
-  itemName: string
+  itemName: string,
+  identity?: VenueIdentity
 ): Promise<StoredVenueMemoryEntry | null> {
+  await writes;
   const entries = await loadAll();
-  const nVenue = normalize(venueName);
   const nItem = normalize(itemName);
   return entries.find(
-    e => e.normalizedVenueName === nVenue && e.normalizedItemName === nItem
+    e => sameVenue(e, venueName, identity) && e.normalizedItemName === nItem
   ) ?? null;
 }
 
 export async function getVenueItemSuggestions(
   venueName: string,
-  query: string
+  query: string,
+  identity?: VenueIdentity
 ): Promise<StoredVenueMemoryEntry[]> {
+  await writes;
   const entries = await loadAll();
-  const nVenue = normalize(venueName);
   const nQuery = normalize(query);
   return entries
-    .filter(e => e.normalizedVenueName === nVenue && e.normalizedItemName.includes(nQuery))
+    .filter(e => sameVenue(e, venueName, identity) && e.normalizedItemName.includes(nQuery))
     .sort((a, b) => (b.useCount || 0) - (a.useCount || 0))
     .slice(0, 5);
 }
 
 export async function deleteVenueMemory(id: string): Promise<void> {
-  const entries = await loadAll();
-  await saveAll(entries.filter(e => e.id !== id));
+  await serializeWrite(async () => {
+    const entries = await loadAll();
+    await saveAll(entries.filter(e => e.id !== id));
+  });
 }

@@ -1,3 +1,5 @@
+> December 1 consolidation: current setup, backend-only installation, validation, and remaining build gaps are in `README.md`. Coding conventions below still apply.
+
 # DiningLens — Codebase Orientation
 
 > This file is for AI assistants (Claude, Codex, etc.). It is loaded automatically
@@ -75,7 +77,7 @@ dininglens/
 
 ```bash
 # Install dependencies
-npm install
+npm ci
 
 # Start Expo dev server (use phone or simulator)
 npm start
@@ -181,7 +183,7 @@ exercise the affected screen in Expo Go, a simulator, or the Android emulator.
   systems.
 - `entitlementService.js` uses an in-memory `Map` — nothing is persisted.
   A server restart resets all trial timers. This is intentional for the
-  prototype phase and is documented in KNOWN_ISSUES.md.
+  prototype phase and is documented in ../Docs/FULL_REPORT.md.
 - `billingService.ts` is a stub — all methods throw or return empty data.
   Do not implement billing flows in it without the RevenueCat SDK installed.
 - When reading Expo docs, use version v54 (the pinned SDK):

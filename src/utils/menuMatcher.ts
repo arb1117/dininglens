@@ -35,6 +35,9 @@ export function findBestMenuMatch(
   threshold = 0.55
 ): { item: MenuItem; score: number } | null {
   const normalizedName = normalizeMenuName(name);
+  if (!normalizedName) return null;
+  const exact = menuItems.find(item => normalizeMenuName(item.name) === normalizedName);
+  if (exact) return { item: exact, score: 1 };
   const detectedTokenCount = tokenize(name).size;
   let best: { item: MenuItem; score: number } | null = null;
   for (const item of menuItems) {
@@ -47,7 +50,7 @@ export function findBestMenuMatch(
         normalizedItem.includes(normalizedName) ||
         normalizedName.includes(normalizedItem)
       ));
-    const score = exactOrContained ? 1 : tokenSimilarity(name, item.name);
+    const score = exactOrContained ? 0.9 : tokenSimilarity(name, item.name);
     if (score >= threshold && (!best || score > best.score)) {
       best = { item, score };
     }

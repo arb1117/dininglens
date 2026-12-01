@@ -761,6 +761,12 @@ app.get('/barcode', barcodeLimiter, requireActiveEntitlement, async (req, res) =
       carbs: Math.round((carb100g * servingGrams) / 100 * 10) / 10,
       fat: Math.round((fat100g * servingGrams) / 100 * 10) / 10,
       estimatedQuantityGrams: servingUnit === 'g' ? servingGrams : undefined,
+      // Missing macros are sent as 0 so totals still add up; this list lets the
+      // app say so instead of presenting them as exact package data.
+      missingNutrients: cal100g > 0
+        ? [['protein', 'proteins_100g'], ['carbs', 'carbohydrates_100g'], ['fat', 'fat_100g']]
+          .filter(([, key]) => numeric(n[key]) === null).map(([label]) => label)
+        : [],
       source: 'barcode',
     };
     console.log(`[/barcode] found: ${name}, serving=${servingGrams}g, cal=${result.calories}`);

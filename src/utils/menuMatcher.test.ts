@@ -46,6 +46,15 @@ describe('findBestMenuMatch', () => {
     expect(findChainMatch('Cafe')).toBeNull();
     expect(findChainMatch("McDonald's #1234")).toBe("McDonald's");
   });
+  it('matches short chain names exactly but not as prefixes', () => {
+    expect(findChainMatch('Jamba')).toBe('Jamba Juice');
+    expect(findChainMatch('Panera')).toBe('Panera Bread');
+    expect(findChainMatch('In-N-Out')).toBe('In-N-Out Burger');
+    expect(findChainMatch('Sonic Car Wash')).toBeNull();
+    for (const chain of ['Jamba Juice', 'Panera Bread', 'In-N-Out Burger', 'Sonic Drive-In', "Freddy's Frozen Custard"]) {
+      expect(CHAIN_MENUS[chain]).toBeDefined();
+    }
+  });
   it('matches on contained multi-word names', () => {
     expect(findBestMenuMatch('french fries', [bigMac, fries])?.item.name).toBe('Medium French Fries');
   });

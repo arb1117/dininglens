@@ -20,6 +20,8 @@ export type DetectedItem = {
   count?: number;
   sizeDescription?: string;
   servingDescription?: string;
+  // Barcode only: macros the package doesn't list (sent as 0).
+  missingNutrients?: string[];
 };
 
 export type AnalysisResult = {

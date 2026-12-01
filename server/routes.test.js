@@ -268,3 +268,22 @@ describe('review fixes', () => {
     expect(res.body).toMatchObject({ calories: 180, estimatedQuantityGrams: 37.5 });
   });
 });
+
+describe('barcode missing macros', () => {
+  it('lists macros the package does not report', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, {
+      status: 1, product: { product_name: 'Juice', serving_size: '250 ml',
+        nutriments: { 'energy-kcal_100g': 45, carbohydrates_100g: 11 } },
+    }));
+    const res = await request(app).get('/barcode?code=4000000000002').set(INSTALL);
+    expect(res.body).toMatchObject({ protein: 0, fat: 0, missingNutrients: ['protein', 'fat'] });
+  });
+
+  it('does not flag zero-calorie products with blank macros', async () => {
+    jest.spyOn(global, 'fetch').mockImplementation(() => offResponse(200, {
+      status: 1, product: { product_name: 'Water', nutriments: { 'energy-kcal_100g': 0 } },
+    }));
+    const res = await request(app).get('/barcode?code=4000000000003').set(INSTALL);
+    expect(res.body.missingNutrients).toEqual([]);
+  });
+});

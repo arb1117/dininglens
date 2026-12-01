@@ -582,6 +582,7 @@ export default function EstimateScreen({ navigation, route }: Props) {
   const isFallback = !hasReanalyzed && !analysisResult;
   const usedMenu = items.some(i => i.source === 'menu' || i.source === 'chain' || i.source === 'menu_estimate');
   const usesEstimatedMenu = items.some(i => i.source === 'menu_estimate');
+  const barcodeMissing = source === 'barcode' ? analysisResult?.detectedItems[0]?.missingNutrients ?? [] : [];
   const sectionTitle = noFoodError ? 'No Food Detected' :
     (timeoutError || parseError || analysisError) ? 'Analysis Failed' : 'What you ate';
 
@@ -870,7 +871,11 @@ export default function EstimateScreen({ navigation, route }: Props) {
             <Text style={styles.estimateStatusTeal}>{usesEstimatedMenu ? 'Menu nutrition is AI estimated — check portions' : `Using ${venue.name} menu — check portions`}</Text>
           )}
           {source === 'barcode' && (
-            <Text style={styles.estimateStatusTeal}>✓ Exact product data</Text>
+            <Text style={styles.estimateStatusTeal}>
+              {barcodeMissing.length
+                ? `Package data — ${barcodeMissing.join(', ')} not listed, shown as 0`
+                : '✓ Exact product data'}
+            </Text>
           )}
           {source === 'label' && !noLabelError && (
             <Text style={styles.estimateStatusTeal}>✓ Read from the posted label — check the numbers</Text>

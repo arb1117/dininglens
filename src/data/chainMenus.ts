@@ -847,9 +847,20 @@ function normalizeForMatch(s: string): string {
 }
 
 // Case-insensitive partial match — handles "McDonald's #1234", "CHICK-FIL-A", etc.
+// Short names some locations use for a chain. Matched exactly, not as a
+// prefix, so "Sonic" can't claim "Sonic Car Wash".
+const CHAIN_ALIASES: Record<string, string> = {
+  'jamba': 'Jamba Juice',
+  'panera': 'Panera Bread',
+  'innout': 'In-N-Out Burger',
+  'sonic': 'Sonic Drive-In',
+  'freddys': "Freddy's Frozen Custard",
+};
+
 export function findChainMatch(placeName: string): string | null {
   const normalized = normalizeForMatch(placeName);
   if (!normalized) return null;
+  if (CHAIN_ALIASES[normalized]) return CHAIN_ALIASES[normalized];
   for (const chain of Object.keys(CHAIN_MENUS)) {
     const normalizedChain = normalizeForMatch(chain);
     if (normalized === normalizedChain || normalized.startsWith(`${normalizedChain} `)) {

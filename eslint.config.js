@@ -14,6 +14,11 @@ module.exports = defineConfig([
     rules: { '@typescript-eslint/no-require-imports': 'off', 'import/first': 'off' },
   },
   {
+    // The API server is CommonJS running on Node, not React Native.
+    files: ['server/**/*.js', 'scripts/**/*.js'],
+    languageOptions: { sourceType: 'commonjs', globals: require('globals').node },
+  },
+  {
     // Raw quotes in <Text> render fine in React Native; this rule targets HTML.
     rules: { 'react/no-unescaped-entities': 'off' },
   },

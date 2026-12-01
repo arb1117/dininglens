@@ -35,6 +35,9 @@ export function findBestMenuMatch(
   threshold = 0.55
 ): { item: MenuItem; score: number } | null {
   const normalizedName = normalizeMenuName(name);
+  if (!normalizedName) return null;
+  const exact = menuItems.find(item => normalizeMenuName(item.name) === normalizedName);
+  if (exact) return { item: exact, score: 1 };
   const detectedTokenCount = tokenize(name).size;
   let best: { item: MenuItem; score: number } | null = null;
   for (const item of menuItems) {
@@ -47,12 +50,22 @@ export function findBestMenuMatch(
         normalizedItem.includes(normalizedName) ||
         normalizedName.includes(normalizedItem)
       ));
-    const score = exactOrContained ? 1 : tokenSimilarity(name, item.name);
+    const score = exactOrContained ? 0.9 : tokenSimilarity(name, item.name);
     if (score >= threshold && (!best || score > best.score)) {
       best = { item, score };
     }
   }
   return best;
+}
+
+const MAX_MENU_SERVINGS = 10;
+
+// Menu nutrition is per serving, so it must be scaled by servings — never by
+// grams/100, which inflated a 215g Big Mac to 2.15 servings.
+export function menuServingScale(detected: Pick<DetectedItem, 'servings'>): number {
+  const s = detected.servings;
+  if (typeof s !== 'number' || !Number.isFinite(s) || s <= 0) return 1;
+  return Math.min(s, MAX_MENU_SERVINGS);
 }
 
 export function applyMenuMatches(
@@ -64,9 +77,7 @@ export function applyMenuMatches(
   return detectedItems.map(detected => {
     const match = findBestMenuMatch(detected.name, menuItems, threshold);
     if (!match) return detected;
-    const scale = detected.estimatedQuantityGrams != null
-      ? detected.estimatedQuantityGrams / 100
-      : detected.portionMultiplier;
+    const scale = menuServingScale(detected);
     return {
       ...detected,
       name: match.item.name,

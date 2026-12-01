@@ -1,6 +1,7 @@
 import * as Location from 'expo-location';
 import { CAMPUS_REGISTRY, SUPPORTED_DINING_VENUES } from '../data/campuses';
 import type { Coords, DiningProvider } from '../data/campuses';
+import type { MenuItem } from './menuService';
 
 export type Venue = {
   id: string;
@@ -11,7 +12,7 @@ export type Venue = {
   locationId: string;
   provider: DiningProvider | 'generic';
   coords: Coords;
-  menuItems?: Array<{ id: string; name: string; calories: number; protein: number; carbs: number; fat: number }>;
+  menuItems?: MenuItem[];
 };
 
 export type VenueDetectionResult = {
@@ -71,7 +72,8 @@ async function detectFromCoords(coords: Coords): Promise<{ venue: Venue | null; 
   try {
     const { detectNearbyRestaurant } = await import('./restaurantService');
     const restaurant = await detectNearbyRestaurant(coords);
-    if (restaurant && restaurant.distance_km <= 0.1 && restaurant.distance_km < nearestHall.distanceKm) {
+    const restaurantDistKm = restaurant?.placeCoords ? haversineKm(coords, restaurant.placeCoords) : Infinity;
+    if (restaurant && restaurantDistKm <= 0.1 && restaurantDistKm < nearestHall.distanceKm) {
       return {
         venue: {
           id: restaurant.id,
@@ -80,10 +82,10 @@ async function detectFromCoords(coords: Coords): Promise<{ venue: Venue | null; 
           type: 'restaurant',
           locationId: restaurant.id,
           provider: 'generic',
-          coords,
+          coords: restaurant.placeCoords ?? coords,
           menuItems: restaurant.menuItems,
         },
-        distanceKm: restaurant.distance_km,
+        distanceKm: restaurantDistKm,
       };
     }
   } catch {
@@ -105,7 +107,7 @@ export async function detectVenueFull(): Promise<VenueDetectionResult> {
   }
 
   // Fast path: use last known position (instant, no UI prompt)
-  const lastKnown = await Location.getLastKnownPositionAsync({}).catch(() => null);
+  const lastKnown = await Location.getLastKnownPositionAsync({ maxAge: 60_000, requiredAccuracy: 100 }).catch(() => null);
   if (lastKnown) {
     const coords = { lat: lastKnown.coords.latitude, lon: lastKnown.coords.longitude };
     const result = await detectFromCoords(coords);

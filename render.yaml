@@ -3,15 +3,19 @@ services:
     name: dininglens-api
     env: node
     plan: starter
-    buildCommand: npm ci --omit=dev
+    buildCommand: npm ci --prefix server --omit=dev
     startCommand: npm run server
     healthCheckPath: /health
     autoDeploy: false
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_VERSION
+        value: "24.16.0"
+      - key: BETA_OPEN_ACCESS
+        value: "true"
       - key: RATE_LIMIT_GLOBAL
-        value: "300"
+        value: "2000"
       - key: RATE_LIMIT_AI
         value: "40"
       - key: RATE_LIMIT_SCRAPE

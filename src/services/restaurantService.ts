@@ -1,12 +1,14 @@
 import { findChainMatch, getChainMenuItems } from '../data/chainMenus';
 import { apiFetch } from './apiClient';
+import type { MenuItem } from './menuService';
 
 export interface Restaurant {
   id: string;
   name: string;
   chain: string;
-  distance_km: number;
-  menuItems?: Array<{ id: string; name: string; calories: number; protein: number; carbs: number; fat: number }>;
+  // Place location from Google; callers compute distance from the user's coords.
+  placeCoords: { lat: number; lon: number } | null;
+  menuItems?: MenuItem[];
 }
 
 export interface RestaurantMenuItem {
@@ -22,7 +24,6 @@ export interface RestaurantMenuItem {
 // Returns null if:
 //   - GOOGLE_PLACES_API_KEY is not configured on the server
 //   - No restaurant within 100m
-//   - Neither a known chain nor a scrapeable mom-and-pop
 export async function detectNearbyRestaurant(
   coords: { lat: number; lon: number }
 ): Promise<Restaurant | null> {
@@ -38,6 +39,10 @@ export async function detectNearbyRestaurant(
     if (!place?.name) return null;
 
     const { placeId, name, website } = place;
+    const placeCoords =
+      typeof place.lat === 'number' && typeof place.lon === 'number'
+        ? { lat: place.lat, lon: place.lon }
+        : null;
 
     // Step 2: Chain match — check CHAIN_MENUS
     const matchedChain = findChainMatch(name);
@@ -46,11 +51,14 @@ export async function detectNearbyRestaurant(
         id: placeId,
         name,
         chain: matchedChain,
-        distance_km: 0.05,
+        placeCoords,
         menuItems: getChainMenuItems(matchedChain),
       };
     }
 
+    const fallback: Restaurant = { id: placeId, name, chain: name, placeCoords, menuItems: [] };
+    // Venue identity remains useful when menu retrieval fails.
+    try {
     // Step 3: Mom-and-pop — scrape website via server
     if (website) {
       const scrapeRes = await apiFetch('/scrape-menu', {
@@ -58,10 +66,10 @@ export async function detectNearbyRestaurant(
         body: JSON.stringify({ website, restaurantName: name, placeId }),
       });
 
-      if (!scrapeRes.ok) return null;
+      if (!scrapeRes.ok) return fallback;
       const scraped = await scrapeRes.json();
 
-      if (!scraped.items?.length) return null;
+      if (!scraped.items?.length) return fallback;
 
       const menuItems = (scraped.items as RestaurantMenuItem[]).map((item, i) => ({
         id: `${placeId}-${i}`,
@@ -70,12 +78,17 @@ export async function detectNearbyRestaurant(
         protein: item.protein ?? 0,
         carbs: item.carbs ?? 0,
         fat: item.fat ?? 0,
+        nutritionSource: 'estimated' as const,
+        servingDescription: item.serving_size,
       }));
 
-      return { id: placeId, name, chain: name, distance_km: 0.05, menuItems };
+      return { id: placeId, name, chain: name, placeCoords, menuItems };
     }
 
-    return null;
+    return fallback;
+    } catch {
+      return fallback;
+    }
   } catch {
     return null;
   }

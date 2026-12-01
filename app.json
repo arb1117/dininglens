@@ -43,7 +43,8 @@
           "photosPermission": "DiningLens uses your photo library to analyze meals from your photos."
         }
       ],
-      "expo-location"
+      "expo-location",
+      "expo-status-bar"
     ]
   }
 }

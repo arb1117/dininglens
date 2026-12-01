@@ -840,7 +840,7 @@ const styles = StyleSheet.create({
 
   // Analyzing overlay
   analyzingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.7)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1083,7 +1083,7 @@ const styles = StyleSheet.create({
 
   // Barcode scanning overlay
   barcodeOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.5)',
     alignItems: 'center',
     justifyContent: 'center',

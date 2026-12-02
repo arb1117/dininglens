@@ -16,6 +16,7 @@ import { saveMealFromItems } from '../services/savedMealService';
 import { applyCorrections, recordCorrections } from '../services/correctionMemoryService';
 import { recordVenueMeal } from '../services/venueMemoryService';
 import { findBestMenuMatch, applyMenuMatches, menuServingScale } from '../utils/menuMatcher';
+import { scoreItem, scoreMeal, type ConfidenceLevel, type ConfidenceResult, type PortionBasis } from '../utils/scanConfidence';
 import type { StoredMealItem } from '../storage/schema';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Estimate'>;
@@ -77,6 +78,8 @@ type NormalizedItem = {
   carbs: number;
   fat: number;
   confidence?: number;
+  // How closely the AI's name matched the menu item (dining-hall mode).
+  matchScore?: number;
   manuallyAdded?: boolean;
   source?: ItemSource;
   // Structured quantity fields from AI
@@ -95,6 +98,12 @@ const SOURCE_BADGE: Record<ItemSource, string> = {
   barcode:'📦 Barcode scanned',
   label:  '🏷 Read from label',
   manual: '🔍 Manually added',
+};
+
+const CONFIDENCE_LABEL: Record<ConfidenceLevel, string> = {
+  high: 'High confidence',
+  medium: 'Medium confidence',
+  low: 'Low confidence',
 };
 
 const EMPTY_ANALYSIS_REASONS = new Set([
@@ -132,6 +141,7 @@ function buildInitialItems(
           carbs: round1(match.carbs * scale),
           fat: round1(match.fat * scale),
           confidence: detected.confidence,
+          matchScore: best.score,
           source: (match.nutritionSource === 'estimated' ? 'menu_estimate'
             : match.nutritionSource === 'static' ? 'chain' : 'menu') as ItemSource,
           quantity: scale,
@@ -203,6 +213,8 @@ export default function EstimateScreen({ navigation, route }: Props) {
   const [items, setItems] = useState<NormalizedItem[]>(() =>
     buildInitialItems(analysisResult, menuItems, source)
   );
+  // Which item's confidence reasons are expanded ('meal' for the totals card).
+  const [openConfidence, setOpenConfidence] = useState<string | null>(null);
   const [portions, setPortions] = useState<Record<string, VisualPortion>>(
     () => Object.fromEntries(
       buildInitialItems(analysisResult, menuItems, source).map(i => [i.id, 'medium' as VisualPortion])
@@ -305,6 +317,26 @@ export default function EstimateScreen({ navigation, route }: Props) {
     const qm = quantityMultipliers[item.id];
     if (qm !== undefined) return qm;
     return VISUAL_MULTIPLIERS[getPortionFor(item.id)];
+  }
+
+  function portionBasisFor(item: NormalizedItem): PortionBasis {
+    if (item.source === 'label' || item.source === 'barcode') return 'printed';
+    if (item.source === 'manual' || quantityMultipliers[item.id] !== undefined) return 'user';
+    if (item.count !== undefined || item.unit === 'servings') return 'counted';
+    if (item.quantity !== undefined && item.unit) return 'measured';
+    return 'visual';
+  }
+
+  function confidenceFor(item: NormalizedItem): ConfidenceResult {
+    const missing = item.source === 'barcode'
+      ? analysisResult?.detectedItems[0]?.missingNutrients?.length ?? 0 : 0;
+    return scoreItem({
+      source: item.source ?? 'ai',
+      aiConfidence: item.confidence,
+      matchScore: item.matchScore,
+      portion: portionBasisFor(item),
+      missingNutrients: missing,
+    });
   }
 
   function getScaled(item: NormalizedItem, portion: VisualPortion) {
@@ -580,10 +612,11 @@ export default function EstimateScreen({ navigation, route }: Props) {
   const noLabelError = analysisResult?.reason === 'no_label';
   const timeoutError = !hasReanalyzed && analysisResult?.reason === 'timeout';
   const parseError = !hasReanalyzed && analysisResult?.reason === 'parse_error';
-  const isFallback = !hasReanalyzed && !analysisResult;
   const usedMenu = items.some(i => i.source === 'menu' || i.source === 'chain' || i.source === 'menu_estimate');
-  const usesEstimatedMenu = items.some(i => i.source === 'menu_estimate');
-  const barcodeMissing = source === 'barcode' ? analysisResult?.detectedItems[0]?.missingNutrients ?? [] : [];
+  const mealConfidence = scoreMeal(items.map(item => ({
+    calories: getScaled(item, getPortionFor(item.id)).cal,
+    result: confidenceFor(item),
+  })));
   const sectionTitle = noFoodError ? 'No Food Detected' :
     (timeoutError || parseError || analysisError) ? 'Analysis Failed' : 'What you ate';
 
@@ -677,16 +710,6 @@ export default function EstimateScreen({ navigation, route }: Props) {
               {'✓ Matched to '}
               <Text style={styles.venueCardName}>{venue.name}</Text>
               {' menu'}
-            </Text>
-          </View>
-        )}
-
-        {/* AI disclaimer — shown for photo-based AI estimates only */}
-        {imageBase64 && !isFallback && !imageQualityError && !noFoodError && !timeoutError && !parseError && source !== 'barcode' && !usedMenu && (
-          <View style={styles.aiDisclaimerCard}>
-            <Text style={styles.aiDisclaimerTitle}>AI estimates — review before logging</Text>
-            <Text style={styles.aiDisclaimerText}>
-              Calories and macros are approximate. Edit portions or values if anything looks off — swipe left to remove an item.
             </Text>
           </View>
         )}
@@ -814,12 +837,21 @@ export default function EstimateScreen({ navigation, route }: Props) {
                     {scaled.protein}g protein · {scaled.carbs}g carbs · {scaled.fat}g fat
                   </Text>
 
-                  {/* Confidence — amber only for AI estimates below 0.6 */}
-                  {item.source === 'ai' && item.confidence !== undefined && item.confidence < 0.6 && (
-                    <Text style={styles.confidenceAmber}>
-                      ~{Math.round(item.confidence * 100)}% sure
-                    </Text>
-                  )}
+                  {/* Confidence level — tap for the criteria behind it */}
+                  {(() => {
+                    const confidence = confidenceFor(item);
+                    const open = openConfidence === item.id;
+                    return (
+                      <TouchableOpacity onPress={() => setOpenConfidence(open ? null : item.id)}>
+                        <Text style={[styles.confidenceLevel, styles[`confidence_${confidence.level}`]]}>
+                          {CONFIDENCE_LABEL[confidence.level]} {open ? '▴' : '▾'}
+                        </Text>
+                        {open && confidence.reasons.map(reason => (
+                          <Text key={reason} style={styles.confidenceReason}>• {reason}</Text>
+                        ))}
+                      </TouchableOpacity>
+                    );
+                  })()}
                 </View>
               </Swipeable>
             );
@@ -868,21 +900,20 @@ export default function EstimateScreen({ navigation, route }: Props) {
 
         {/* Totals card with traffic lights */}
         <View style={styles.totalsCard}>
-          {venue && usedMenu && (
-            <Text style={styles.estimateStatusTeal}>{usesEstimatedMenu ? 'Menu nutrition is AI estimated — check portions' : `Using ${venue.name} menu — check portions`}</Text>
-          )}
-          {source === 'barcode' && (
-            <Text style={styles.estimateStatusTeal}>
-              {barcodeMissing.length
-                ? `Package data — ${barcodeMissing.join(', ')} not listed, shown as 0`
-                : '✓ Exact product data'}
-            </Text>
-          )}
-          {source === 'label' && !noLabelError && (
-            <Text style={styles.estimateStatusTeal}>✓ Read from the posted label — check the numbers</Text>
-          )}
-          {!usedMenu && source !== 'barcode' && imageBase64 && !isFallback && !imageQualityError && !noFoodError && !timeoutError && !parseError && (
-            <Text style={styles.estimateStatusSecondary}>AI estimate — tap to correct</Text>
+          {mealConfidence && (
+            <TouchableOpacity onPress={() => setOpenConfidence(openConfidence === 'meal' ? null : 'meal')}>
+              <Text style={[styles.confidenceLevel, styles[`confidence_${mealConfidence.level}`]]}>
+                Meal: {CONFIDENCE_LABEL[mealConfidence.level]} {openConfidence === 'meal' ? '▴' : '▾'}
+              </Text>
+              {openConfidence === 'meal' && (
+                <>
+                  {mealConfidence.reasons.map(reason => (
+                    <Text key={reason} style={styles.confidenceReason}>• {reason}</Text>
+                  ))}
+                  <Text style={styles.confidenceReason}>• Larger items count more. Tap any item's confidence to see why.</Text>
+                </>
+              )}
+            </TouchableOpacity>
           )}
           <Text style={styles.totalsTitle}>This meal</Text>
           <Text style={styles.totalCalories}>{totals.cal} calories</Text>
@@ -1112,12 +1143,6 @@ const styles = StyleSheet.create({
   venueCardName: { fontWeight: '700', color: '#00E5A0' },
 
 
-  aiDisclaimerCard: {
-    backgroundColor: '#1A1400', borderRadius: 12, padding: 14, marginBottom: 16,
-    borderWidth: 1, borderColor: '#3A3000', flexDirection: 'column', gap: 4,
-  },
-  aiDisclaimerTitle: { fontSize: 13, fontWeight: '700', color: '#FFB800' },
-  aiDisclaimerText: { fontSize: 12, color: '#8A7A40', lineHeight: 18 },
 
   zerocalWarning: {
     backgroundColor: '#1A0A00', borderRadius: 10, padding: 12, marginBottom: 12,
@@ -1147,7 +1172,11 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   sourceBadgeText: { fontSize: 10, color: '#8A8AAA', fontWeight: '600' },
-  confidenceAmber: { fontSize: 12, color: '#FF9500', marginTop: 6, fontStyle: 'italic' },
+  confidenceLevel: { fontSize: 12, fontWeight: '700', marginTop: 8, marginBottom: 4 },
+  confidence_high: { color: '#00E5A0' },
+  confidence_medium: { color: '#FFB800' },
+  confidence_low: { color: '#FF6B5A' },
+  confidenceReason: { fontSize: 12, color: '#8A8A8A', lineHeight: 18, marginLeft: 4 },
 
   // Visual portion picker
   visualPortionRow: { flexDirection: 'row', gap: 6, marginBottom: 12 },
@@ -1242,12 +1271,6 @@ const styles = StyleSheet.create({
   totalsCard: {
     backgroundColor: '#1A1A1A', borderRadius: 14, padding: 20,
     marginBottom: 20, borderWidth: 1, borderColor: '#2A2A2A',
-  },
-  estimateStatusTeal: {
-    fontSize: 12, color: '#00E5A0', fontWeight: '600', marginBottom: 10,
-  },
-  estimateStatusSecondary: {
-    fontSize: 12, color: '#8A8A8A', fontStyle: 'italic', marginBottom: 10,
   },
   totalsTitle: {
     fontSize: 12, fontWeight: '700', color: '#8A8A8A',

@@ -469,7 +469,11 @@ export default function CameraScreen({ navigation, route }: Props) {
         barcodeScannerSettings={scanMode === 'barcode' ? {
           barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'qr', 'code128', 'code39'],
         } : undefined}
-      >
+      />
+
+      {/* CameraView doesn't support children (on SDK 58 iOS they may not draw),
+          so the controls are a separate layer stacked on top of the preview. */}
+      <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
 
         {/* Active venue — small ambient pill at top */}
         {venue && (
@@ -711,7 +715,7 @@ export default function CameraScreen({ navigation, route }: Props) {
           </View>
         </TouchableOpacity>
 
-      </CameraView>
+      </View>
 
       {/* Eating out? modal */}
       <Modal

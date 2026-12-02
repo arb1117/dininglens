@@ -550,7 +550,7 @@ export default function SearchScreen({ navigation, route }: Props) {
               ))}
               <View style={s.nearbySectionDivider} />
             </View>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={
           loading && filter !== 'myfoods' ? (

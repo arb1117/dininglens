@@ -284,7 +284,7 @@ export default function AIChatScreen() {
           style={s.list}
           contentContainerStyle={s.listContent}
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
-          ListFooterComponent={loading ? <TypingBubble /> : null}
+          ListFooterComponent={loading ? <TypingBubble /> : undefined}
         />
 
         {/* Quick prompt chips — shown when no user message sent yet */}

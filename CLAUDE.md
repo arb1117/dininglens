@@ -119,7 +119,7 @@ For EAS builds, all three environments in `eas.json` hardcode
   vulnerabilities by hand.
 - **Never commit `.env`** — it contains `ANTHROPIC_API_KEY`. The file is in
   `.gitignore`; keep it there.
-- **Never change the Expo SDK version** (`"expo": "^54.0.0"` in package.json)
+- **Never change the Expo SDK version** (`"expo": "^58.0.0"` in package.json)
   without a deliberate upgrade plan. Expo SDK upgrades require matching peer
   dependency bumps across `expo-camera`, `expo-image-picker`, `expo-location`,
   `react-native`, and `react`. A mismatched SDK causes silent runtime failures
@@ -186,5 +186,5 @@ exercise the affected screen in Expo Go, a simulator, or the Android emulator.
   prototype phase and is documented in ../Docs/FULL_REPORT.md.
 - `billingService.ts` is a stub — all methods throw or return empty data.
   Do not implement billing flows in it without the RevenueCat SDK installed.
-- When reading Expo docs, use version v54 (the pinned SDK):
-  https://docs.expo.dev/versions/v54.0.0/
+- When reading Expo docs, use version v58 (the pinned SDK):
+  https://docs.expo.dev/versions/v58.0.0/

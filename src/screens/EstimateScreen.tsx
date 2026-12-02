@@ -4,7 +4,8 @@ import {
   Modal, TextInput, ActivityIndicator, FlatList,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
-import { Swipeable } from 'react-native-gesture-handler';
+// Gesture Handler 3 removed the legacy Swipeable; this is its replacement.
+import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../App';
 import { useMealContext, MacroItem, LoggedMeal, MealPeriod, autoDetectPeriod } from '../context/MealContext';
@@ -208,7 +209,7 @@ export default function EstimateScreen({ navigation, route }: Props) {
     )
   );
 
-  const swipeableRefs = useRef<Record<string, Swipeable | null>>({});
+  const swipeableRefs = useRef<Record<string, SwipeableMethods | null>>({});
 
   // Per-item quantity multipliers for structured quantity editing.
   // A value of 2.0 means "twice the base serving"; undefined → fall back to visual portion.

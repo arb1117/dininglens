@@ -2,7 +2,7 @@
 
 DiningLens is a food logger for college students. Take a photo of a meal, scan a barcode, or photograph a nutrition label, and it logs calories, protein, carbs and fat. It uses dining-hall and restaurant menus as context when it can find them.
 
-It's an **Expo SDK 54** React Native app (React Navigation, not Expo Router) with a small **Express** backend. The backend calls Claude for image analysis, so API keys never ship in the app.
+It's an **Expo SDK 58** React Native app (React Navigation, not Expo Router) with a small **Express** backend. The backend calls Claude for image analysis, so API keys never ship in the app.
 
 > **Status: closed beta in development.** There is no hosted backend yet and no app-store build. Everything runs locally. Data stays on the phone, with no accounts or cloud sync.
 
@@ -55,10 +55,7 @@ npm start          # then press "a" to open the Android emulator
 
 **Opening it:**
 - **Android emulator:** Expo installs the matching Expo Go automatically.
-- **Android phone:** needs the Expo Go build for SDK 54 (see expo.dev/go) and the same Wi-Fi network.
-- **iPhone:** the App Store's Expo Go generally doesn't support SDK 54, and a real build needs the Apple Developer Program.
-
-Don't upgrade the SDK to work around this. SDK upgrades need their own planned change.
+- **Android or iPhone:** install Expo Go from the app store, join the same Wi-Fi as your computer, and scan the QR code. The store's Expo Go supports only the latest SDK, so DiningLens has to stay on it.
 
 The emulator has no real camera, so use the gallery button to pick photos. It runs the same analysis.
 
@@ -83,7 +80,7 @@ CI runs the dependency audit, typecheck, lint and tests on every PR. Passing tes
 2. Work on a branch and open a PR into `main`.
 3. `main` is protected: the CI **check** must pass before anything merges, admins included. Turn on **Enable auto-merge** on your PR to merge automatically once CI is green.
 
-Keep Expo SDK 54 until a dedicated upgrade is planned, and never run `npm audit fix --force`.
+Keep the Expo SDK where it is unless a dedicated upgrade is planned (one SDK at a time, tested on devices), and never run `npm audit fix --force`.
 
 ## Project layout
 

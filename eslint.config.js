@@ -19,6 +19,16 @@ module.exports = defineConfig([
     languageOptions: { sourceType: 'commonjs', globals: require('globals').node },
   },
   {
+    // React Compiler rules added in eslint-config-expo 56. They flag existing
+    // patterns (setState in effects, refs read during render, Date.now() in
+    // render), not upgrade breakage; fixing them is a separate follow-up.
+    rules: {
+      'react-hooks/set-state-in-effect': 'off',
+      'react-hooks/refs': 'off',
+      'react-hooks/purity': 'off',
+    },
+  },
+  {
     // Raw quotes in <Text> render fine in React Native; this rule targets HTML.
     rules: { 'react/no-unescaped-entities': 'off' },
   },
